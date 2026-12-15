@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ckksml/ckksml/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ckksml/ckksml/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/ckksml/ckksml/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://github.com/ckksml/ckksml/actions/workflows/ci.yml/badge.svg?branch=main&event=push"></a>
   <a href="https://github.com/ckksml/ckksml/releases"><img alt="Release" src="https://img.shields.io/github/v/release/ckksml/ckksml"></a>
   <a href="#installation"><img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-blue"></a>
   <a href="LICENSE"><img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-blue"></a>
