@@ -20,6 +20,7 @@ If importing OpenFHE fails with `libgomp.so.1`, create the link once:
 ruff check ckksml tests examples    # lint (configuration in pyproject.toml)
 python -m pytest -q            # test suite, insecure small rings (minutes)
 python -m pytest -q -m slow    # real 128-bit execution (tens of minutes, several GB of memory)
+for f in tests/test_*.py; do python -m pytest -q "$f"; done   # as the CI runs it, one process per file, with less memory
 ```
 
 The CI runs the lint and the test suite twice: with the oldest supported versions of the dependencies

@@ -68,4 +68,14 @@ jobs:
           if [ -e "$lib/libgomp.so" ] && [ ! -e "$lib/libgomp.so.1" ]; then ln -s libgomp.so "$lib/libgomp.so.1"; fi
           pip freeze
       - name: Tests
-        run: python -m pytest -q
+        # one process per file: the OpenFHE contexts of a whole session outgrow the runner's memory
+        run: |
+          status=0
+          for f in tests/test_*.py; do
+            echo "::group::$f"
+            rc=0
+            python -m pytest -q -p no:cacheprovider "$f" || rc=$?
+            if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then status=1; echo "::error::$f failed"; fi   # 5: only slow tests
+            echo "::endgroup::"
+          done
+          exit $status
