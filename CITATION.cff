@@ -8,6 +8,8 @@ abstract: >-
 authors:
   - family-names: Ferreira
     given-names: Bryan Kano
+  - family-names: Terada
+    given-names: Routo
 version: 0.1.0
 date-released: 2026-12-15
 license: BSD-3-Clause

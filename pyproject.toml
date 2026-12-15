@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.12"   # the openfhe package on PyPI is built for CPython 3.12
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
-authors = [{ name = "Bryan Kano Ferreira" }]
+authors = [{ name = "Bryan Kano Ferreira" }, { name = "Routo Terada" }]
 keywords = ["homomorphic encryption", "CKKS", "OpenFHE", "privacy-preserving machine learning", "scikit-learn", "XGBoost", "PyTorch"]
 classifiers = [
     "Development Status :: 3 - Alpha",
