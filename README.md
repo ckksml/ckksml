@@ -5,6 +5,9 @@
   </picture>
 </p>
 
+<h3 align="center"><a href="https://ckksml.org">ckksml.org</a></h3>
+<p align="center">Documentation, every supported model, live demos and benchmarks</p>
+
 <p align="center">
   <a href="https://github.com/ckksml/ckksml/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://github.com/ckksml/ckksml/actions/workflows/ci.yml/badge.svg?branch=main&event=push"></a>
   <a href="https://github.com/ckksml/ckksml/releases"><img alt="Release" src="https://img.shields.io/github/v/release/ckksml/ckksml"></a>
@@ -88,7 +91,7 @@ later and skorch 0.11 or later. The CI tests the oldest of these and the latest 
 
 | Library | Module | Classes | Extra |
 |---|---|---|---|
-| scikit-learn | `ckksml.sklearn` | 161: every classifier and regressor of scikit-learn 1.5, the clustering, outlier, density and transformer estimators that predict or transform new data, and pipelines | none |
+| scikit-learn | `ckksml.sklearn` | 161: every classifier and regressor of scikit-learn 1.5, the clustering, outlier, density and transformer estimators that predict or transform new data, and pipelines (159 with scikit-learn 1.10, which removed the two PassiveAggressive models) | none |
 | XGBoost | `ckksml.xgboost` | `XGBClassifier`, `XGBRegressor`, `XGBRFClassifier`, `XGBRFRegressor`, `XGBRanker` | `ckksml[xgboost]` |
 | PyTorch | `ckksml.torch` | `NeuralNetClassifier`, `NeuralNetRegressor` with the skorch interface, trained in `fit` or wrapped from a fitted skorch net, and the activations `Square` and `Poly2` | `ckksml[torch]` |
 

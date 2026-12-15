@@ -7,7 +7,8 @@ First release.
 ### Models
 - `ckksml.sklearn`: every classifier and regressor of scikit-learn, the clustering, outlier, density and
   transformer estimators that predict or transform new data, and `Pipeline`. Each class keeps the name and
-  parameters of the scikit-learn class it wraps.
+  parameters of the scikit-learn class it wraps. `PassiveAggressiveClassifier` and
+  `PassiveAggressiveRegressor` are available when the installed scikit-learn has them (it removed them in 1.10).
 - `ckksml.xgboost`: `XGBClassifier`, `XGBRegressor`, `XGBRFClassifier`, `XGBRFRegressor`, `XGBRanker`.
 - `ckksml.torch`: `NeuralNetClassifier`, `NeuralNetRegressor` (multilayer perceptrons trained with PyTorch,
   skorch parameter names), and `from_sklearn_model` for a network fitted with skorch.
@@ -40,7 +41,7 @@ First release.
 - Linux x86-64 with Python 3.12 (the `openfhe` package on PyPI is built for CPython 3.12); Windows through WSL 2;
   macOS and Windows through the Docker image (`Dockerfile`).
 - Dependencies: numpy >= 1.26, scikit-learn >= 1.5, XGBoost >= 1.6.2, PyTorch >= 2.3, skorch >= 0.11. Tested with
-  these versions (`.github/constraints-oldest.txt`) and with the latest releases (numpy 2.5, scikit-learn 1.9,
+  these versions (`.github/constraints-oldest.txt`) and with the latest releases (numpy 2.5, scikit-learn 1.10,
   XGBoost 3.4, PyTorch 2.15, skorch 1.4 when this version was prepared).
 - `NearestCentroid` follows scikit-learn's own rules on each version: from scikit-learn 1.6, `predict_proba` (the
   softmax of the discriminant with within-class deviations and priors) is exact, and `predict` uses the nearest
