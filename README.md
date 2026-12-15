@@ -5,8 +5,13 @@
   </picture>
 </p>
 
-<h3 align="center"><a href="https://ckksml.org">ckksml.org</a></h3>
-<p align="center">Documentation, every supported model, live demos and benchmarks</p>
+<p align="center">
+  <a href="https://ckksml.org"><b>ckksml.org</b></a> &nbsp;·&nbsp;
+  <a href="https://ckksml.org/guide.html">User guide</a> &nbsp;·&nbsp;
+  <a href="https://ckksml.org/models/index.html">Models</a> &nbsp;·&nbsp;
+  <a href="https://ckksml.org/demos.html">Live demos</a> &nbsp;·&nbsp;
+  <a href="https://ckksml.org/benchmark.html">Benchmark</a>
+</p>
 
 <p align="center">
   <a href="https://github.com/ckksml/ckksml/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://github.com/ckksml/ckksml/actions/workflows/ci.yml/badge.svg?branch=main&event=push"></a>
@@ -180,6 +185,23 @@ another scheme, CKKS. It contains no code from Concrete ML, which Zama distribut
 
 If you use ckksml in your work, please cite it with the metadata in [`CITATION.cff`](CITATION.cff), which GitHub
 also offers as "Cite this repository".
+
+## Author
+
+<table>
+  <tr>
+    <td><img src="docs/images/author.png" alt="Bryan Kano" width="104" height="104"></td>
+    <td>
+      <b>Bryan Kano</b><br>
+      M.Sc. in Computer Science (Cryptography), University of São Paulo (USP)<br>
+      MBA in Artificial Intelligence, University of São Paulo (USP)<br>
+      Specialization in Data Protection and Privacy, Mackenzie Presbyterian University<br>
+      B.Sc. in Computer Science, Mackenzie Presbyterian University
+    </td>
+  </tr>
+</table>
+
+<img src="docs/images/flag-br.svg" alt="Flag of Brazil" width="20" height="14"> &nbsp;A Brazilian open-source initiative.
 
 ## License
 
