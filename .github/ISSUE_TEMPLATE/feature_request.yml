@@ -1,0 +1,16 @@
+name: Feature request
+description: A model, an option or a deployment need that ckksml does not cover.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need
+      description: The model or feature, and the use case behind it.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Data size, number of features, batch size, latency or bandwidth constraints, anything that helps judge whether CKKS suits the case.

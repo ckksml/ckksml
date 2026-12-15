@@ -1,0 +1,68 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ckksml"
+dynamic = ["version"]   # ckksml/version.py
+description = "Encrypted inference for scikit-learn, XGBoost and PyTorch models with the CKKS homomorphic encryption scheme (OpenFHE)."
+readme = "README.md"
+requires-python = ">=3.12"   # the openfhe package on PyPI is built for CPython 3.12
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{ name = "Bryan Kano Ferreira" }]
+keywords = ["homomorphic encryption", "CKKS", "OpenFHE", "privacy-preserving machine learning", "scikit-learn", "XGBoost", "PyTorch"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Security :: Cryptography",
+]
+# lower bounds: the oldest versions tested (.github/constraints-oldest.txt); no upper bounds, the latest
+# releases are tested every week (.github/workflows/ci.yml)
+dependencies = ["numpy>=1.26", "scikit-learn>=1.5", "openfhe>=1.6"]
+
+[project.optional-dependencies]
+xgboost = ["xgboost>=1.6.2"]
+torch = ["torch>=2.3", "skorch>=0.11"]
+test = ["pytest"]
+dev = ["pytest", "ruff", "build", "twine"]
+
+[project.urls]
+Repository = "https://github.com/ckksml/ckksml"
+Documentation = "https://github.com/ckksml/ckksml/blob/main/DESIGN.md"
+Changelog = "https://github.com/ckksml/ckksml/blob/main/CHANGELOG.md"
+Issues = "https://github.com/ckksml/ckksml/issues"
+
+[tool.setuptools.dynamic]
+version = { attr = "ckksml.version.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["ckksml*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: real 128-bit FHE execution (minutes)"]
+addopts = "-m 'not slow'"   # pytest -m slow runs the 128-bit tests
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "NPY"]
+ignore = [
+    "B905",     # zip() without strict=: the lengths are equal by construction in the programs
+    "E741",     # single-letter names follow the papers (l, I)
+    "SIM108",   # ternary operators are not always clearer
+    "UP042",    # FheMode(str, Enum): StrEnum would change str(FheMode.X), which users may print or compare
+]
+
+[tool.ruff.lint.per-file-ignores]
+"ckksml/__init__.py" = ["E402"]   # thread defaults must be set before OpenFHE loads
+"*/__init__.py" = ["F401"]        # re-exports
+"tests/*" = ["E501"]

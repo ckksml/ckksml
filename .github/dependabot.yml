@@ -1,0 +1,8 @@
+# Weekly update pull requests for the GitHub Actions used by the workflows. Python dependencies have no
+# upper bounds; their latest releases are tested every week by the "latest" job of ci.yml.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

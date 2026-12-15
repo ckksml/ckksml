@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="256" height="256" role="img" aria-labelledby="t">
+<title id="t">ckksml logo: a ring of eight slots, as the slots of a CKKS ciphertext</title>
+<style>.ring-a { fill: #7fb0e6; } .ring-b { fill: #34506f; }</style>
+<path class="ring-a" d="M16.63,1.51A14.5,14.5 0 0 1 25.80,5.31L21.74,9.73A8.5,8.5 0 0 0 16.37,7.51Z"/><path class="ring-a" d="M26.69,6.20A14.5,14.5 0 0 1 30.49,15.37L24.49,15.63A8.5,8.5 0 0 0 22.27,10.26Z"/><path class="ring-a" d="M30.49,16.63A14.5,14.5 0 0 1 26.69,25.80L22.27,21.74A8.5,8.5 0 0 0 24.49,16.37Z"/><path class="ring-a" d="M25.80,26.69A14.5,14.5 0 0 1 16.63,30.49L16.37,24.49A8.5,8.5 0 0 0 21.74,22.27Z"/><path class="ring-a" d="M15.37,30.49A14.5,14.5 0 0 1 6.20,26.69L10.26,22.27A8.5,8.5 0 0 0 15.63,24.49Z"/><path class="ring-a" d="M5.31,25.80A14.5,14.5 0 0 1 1.51,16.63L7.51,16.37A8.5,8.5 0 0 0 9.73,21.74Z"/><path class="ring-b" d="M1.51,15.37A14.5,14.5 0 0 1 5.31,6.20L9.73,10.26A8.5,8.5 0 0 0 7.51,15.63Z"/><path class="ring-b" d="M6.20,5.31A14.5,14.5 0 0 1 15.37,1.51L15.63,7.51A8.5,8.5 0 0 0 10.26,9.73Z"/>
+</svg>

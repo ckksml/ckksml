@@ -1,0 +1,48 @@
+# Changelog
+
+## 0.1.0 (2026-12-15)
+
+First release.
+
+### Models
+- `ckksml.sklearn`: every classifier and regressor of scikit-learn, the clustering, outlier, density and
+  transformer estimators that predict or transform new data, and `Pipeline`. Each class keeps the name and
+  parameters of the scikit-learn class it wraps.
+- `ckksml.xgboost`: `XGBClassifier`, `XGBRegressor`, `XGBRFClassifier`, `XGBRFRegressor`, `XGBRanker`.
+- `ckksml.torch`: `NeuralNetClassifier`, `NeuralNetRegressor` (multilayer perceptrons trained with PyTorch,
+  skorch parameter names), and `from_sklearn_model` for a network fitted with skorch.
+- Each library is in its own module; `ckksml.sklearn` imports neither XGBoost nor PyTorch, and a pipeline or
+  meta-estimator imports `ckksml.xgboost` or `ckksml.torch` only when one of its steps comes from that library.
+- `Pipeline` and `make_pipeline` accept ckksml estimators as steps, fitted or not, as well as scikit-learn
+  estimators.
+
+### Encrypted inference
+- `compile(X)` calibrates the program on `X` and chooses the CKKS parameters: the multiplicative depth is
+  measured on the program, then the smallest ring dimension and the largest scaling factor for the security
+  level (128-bit by default).
+- `predict(X, fhe="disable" | "simulate" | "execute")`, and `predict_proba`, `decision_function`,
+  `transform`, `score_samples` where the wrapped model has them.
+- `fhe_output` chooses how much of the model runs encrypted (for example the score, the probabilities or the
+  label of a classifier); the default stops where the rest is a function of values the client decrypts.
+- Inputs are clipped on the client to the calibration range, and every clipped sample is reported by a
+  `CKKSInputRangeWarning`. Exact programs (linear scores, affine and polynomial transformers) widen that range
+  by one calibration width on each side.
+- `input_bounds` chooses the calibration box, which the client artifact holds: the minimum and maximum of the
+  calibration data (default), bounds given in advance, `QuantileBounds(q)`, or `DPBounds(epsilon, domain)`, the
+  same quantiles with epsilon-differential privacy (exponential mechanism) inside a public domain, or
+  (epsilon, delta)-differential privacy with zCDP accounting (`delta=`), which leaves each bound more budget.
+- Comparisons use composite sign polynomials evaluated in the Chebyshev basis; tree comparisons use the bits
+  of quantized inputs and are exact.
+- `ckksml.deployment`: `FHEModelDev`, `FHEModelClient`, `FHEModelServer` save a compiled model, keep the
+  secret key on the client and run the server on serialized ciphertexts and evaluation keys only.
+
+### Platforms
+- Linux x86-64 with Python 3.12 (the `openfhe` package on PyPI is built for CPython 3.12); Windows through WSL 2;
+  macOS and Windows through the Docker image (`Dockerfile`).
+- Dependencies: numpy >= 1.26, scikit-learn >= 1.5, XGBoost >= 1.6.2, PyTorch >= 2.3, skorch >= 0.11. Tested with
+  these versions (`.github/constraints-oldest.txt`) and with the latest releases (numpy 2.5, scikit-learn 1.9,
+  XGBoost 3.4, PyTorch 2.15, skorch 1.4 when this version was prepared).
+- `NearestCentroid` follows scikit-learn's own rules on each version: from scikit-learn 1.6, `predict_proba` (the
+  softmax of the discriminant with within-class deviations and priors) is exact, and `predict` uses the nearest
+  centroid with uniform priors and the discriminant otherwise. The multiclass `decision_function` of scikit-learn
+  >= 1.6 adds a quadratic term common to every class; it is refused in FHE rather than approximated.

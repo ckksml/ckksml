@@ -1,0 +1,282 @@
+# ckksml design notes
+
+## 1. Scope
+
+ckksml supports models with the scikit-learn estimator interface: scikit-learn (`ckksml.sklearn`), the
+scikit-learn interface of XGBoost (`ckksml.xgboost`) and PyTorch multilayer perceptrons with skorch's
+interface (`ckksml.torch`). Each class is a scikit-learn estimator with the class name and constructor
+parameters of the model it wraps, whose inference can run on data encrypted with the CKKS scheme from
+OpenFHE. Models without that interface (arbitrary torch modules, ONNX graphs) are out of scope. A `compile` step and an `fhe` argument on
+`predict`, `predict_proba` and `decision_function` are added to the scikit-learn API; this workflow was
+inspired by Concrete ML, which provides encrypted inference with TFHE.
+
+The design targets batch inference: a CKKS ciphertext holds thousands of values, so one encrypted
+evaluation processes many samples. The default value of `fhe_output` computes each model on encrypted
+data up to the last value from which the client can finish the prediction exactly, which is also the
+part that Concrete ML encrypts. Other values of `fhe_output` move additional steps to the server. Section 3 lists them and
+the reason for each.
+
+## 2. Code layout
+
+```
+ckksml/
+  _threads.py          OpenMP thread policy, applied before OpenFHE is loaded
+  base.py              estimator base class: parameter signatures, fit / compile / predict, registry
+  ckks/params.py       CKKSParams: the parameters of OpenFHE's CCParamsCKKSRNS
+  ckks/context.py      CKKSContext: parameter selection, key generation, encryption, decryption
+  ckks/approx.py       Chebyshev interpolants, composite sign polynomials, depth table
+  ckks/backend.py      Backend operations; NumpyBackend, OpenFHEBackend, DepthTracker
+  programs/            encrypted programs, independent of the library a model comes from
+    core.py            input box, packing layouts, CKKSProgram
+    linear.py          linear models and their output heads
+    trees.py           decision trees and tree ensembles (scikit-learn, XGBoost)
+    mlp.py             multilayer perceptrons (scikit-learn MLP, PyTorch networks)
+    mlp_packed.py      neuron-packed multilayer perceptron (logits)
+    kernel.py, quadratic.py, featuremap.py   kernel expansions, quadratic scores, transformer maps
+  sklearn/             ckksml.sklearn: the scikit-learn estimators
+  xgboost/             ckksml.xgboost: XGBClassifier, XGBRegressor, XGBRF*, XGBRanker (needs xgboost)
+  torch/               ckksml.torch: NeuralNet* (needs torch); _skorch.py reads the module of a skorch net
+  nn.py                polynomial activation functions (Square, Poly2), also exported by ckksml.torch
+  deployment.py        FHEModelDev, FHEModelClient, FHEModelServer
+```
+
+### 2.1 One program, three backends
+
+A model's encrypted computation is a function `forward(B, inputs, layout, group)` written against a
+backend `B` that exposes CKKS operations (addition, multiplication, weighted sums, Chebyshev series,
+power-basis polynomials, rotations). Three backends execute it:
+
+| Backend | Used by | Values |
+|---|---|---|
+| `NumpyBackend` | `fhe="simulate"` | numpy vectors of slot values |
+| `OpenFHEBackend` | `fhe="execute"` | CKKS ciphertexts |
+| `DepthTracker` | `compile` | number of consumed levels |
+
+Simulation and execution evaluate the same polynomials on the same packed data, so their results
+differ only by CKKS noise. The test suite checks this for every model.
+
+### 2.2 Parameter selection
+
+1. The program is run on `DepthTracker`. The depth of each primitive (Chebyshev series of a given
+   degree, power-basis polynomial, multiplication) is measured once on the installed OpenFHE build
+   and cached in `~/.cache/ckksml`.
+2. Each program reports a bound on the magnitude of every value it computes (inputs over the
+   clipping box, partial linear forms, outputs of the approximations). After the last rescaling a
+   ciphertext encrypts m·Δ modulo q0, so |m| must stay below 2^(log2 q0 − log2 Δ − 1). Scaling
+   factors that leave less headroom than the bound (with a factor 4 margin) are excluded.
+3. For each remaining candidate scaling factor (50, 45, 40 and 35 bits), OpenFHE is asked for the ring
+   dimension that meets the requested security level. The smallest ring dimension is kept, and among
+   equal ring dimensions the largest scaling factor.
+4. Rotation keys are generated only for the indices the program uses.
+
+Softmax is invariant to subtracting the same quantity from every score, including a quantity that
+depends on the input. For linear heads (linear classifiers and the last layer of neural networks) the
+scores are replaced by s_k − (v·x + d), where v·x + d is a least-squares fit of the log-sum-exp of the
+scores on the calibration data; the fit is folded into the weights. The sum of exponentials then stays
+close to 1 for every sample and 1/x is approximated on a narrow interval. On the wine data with a
+three-class network this reduced the ratio s_hi / s_lo of that interval from 3.8·10^6 (which does not
+decrypt) to 1.8·10^4 (which does). Compilation refuses an encrypted softmax when the ratio exceeds
+5·10^4 and points to `fhe_output="score"` or `"label"`. Tree ensembles, whose scores are not linear in
+the input, use a constant shift.
+
+### 2.3 Packing
+
+- Feature-major: one ciphertext per input feature, one sample per slot. Linear layers are weighted
+  sums of ciphertexts and need no rotation keys.
+- Sample-major: each sample occupies a block of slots, and inner products use log2(block) rotations.
+  One ciphertext holds all features of many samples, which reduces the number of ciphertexts for
+  small batches.
+- `packing="auto"` uses sample-major when the batch fits in one ciphertext and the output is linear,
+  and feature-major otherwise. Unused slots are filled with the centre of the calibration box so that
+  every slot stays inside the approximation intervals.
+
+## 3. Encrypted part per model
+
+The split between client and server follows six rules, applied to every class:
+
+1. The server never sees the client's inputs, intermediate values or outputs: all of them are ciphertexts.
+   Threat model: honest-but-curious server holding the model and the evaluation keys.
+2. The model's parameters are the server's own data and stay as plaintext operands: encrypting them would
+   hide them from no one and turn plaintext products into ciphertext products. They are not in the client
+   artifact (`client_view()`).
+3. The client computes in the clear what acts only on its own data before encryption (clipping to the
+   calibration box, quantization and bits for trees, binarization and one-hot encoding, encoders and
+   imputers) and any function of what it decrypts (argmax, sigmoid, softmax, exp, sums of tree outputs,
+   votes, medians, combination rules). These are exact and free in the clear, and reveal nothing beyond
+   the decrypted value; on ciphertexts they need deep approximations.
+4. A step moves to the server only when it is needed there: aggregation of encrypted outputs before
+   decryption, or an encrypted input to further computation. Measured cost at 128-bit: logistic regression
+   on breast cancer, score depth 1 (0.03 s for 114 samples), proba depth 10 (4.3 s), label depth 17 (9.3 s).
+5. The default `fhe_output` computes the model up to the last value from which the client can finish
+   exactly: decision function of linear models, per-tree outputs, network logits, vote counts of k-NN, and
+   for other models the raw output.
+6. Public to the client: calibration box (chosen by `input_bounds`: data extremes by default, or bounds given in
+   advance, quantiles, or differentially private quantiles), quantization grid, program shape (features, packing, CKKS
+   parameters, number of trees and padded leaves in per_tree mode). Visible to the server: batch size and
+   timing. Decrypted results must not be sent back to the server (key recovery on CKKS from decryptions,
+   Li and Micciancio, EUROCRYPT 2021).
+
+| Model | Default | Other modes | Reason |
+|---|---|---|---|
+| Linear regressors | `X W + b` | none | The linear output is the prediction. |
+| Linear classifiers | decision function | `proba`, `label` | With `label` the client decrypts a step of the decision value, close to 0 or 1; near the boundary it still depends on the margin, so it does not prevent model extraction (d + 1 queries recover a linear model from confidence scores, Tramèr et al., USENIX Security 2016). The step can feed further encrypted computation. Encrypted probabilities can be summed on the server before decryption. |
+| Generalized linear models | linear predictor | `prediction` | The prediction is exp of the linear predictor. Evaluating it on the server allows aggregation of encrypted predictions, for example the total expected claims of a portfolio. |
+| Trees and ensembles | output of each tree | `score`, `proba`, `label` | The client receives one value per output instead of one per tree. Per-tree outputs reveal the decision of every tree. |
+| Neural networks | logits | `proba`, `label` | Same reasons as linear classifiers. |
+| k-nearest neighbours | vote counts (equivalent to the k nearest labels) | `label` | The client learns the predicted class only. |
+| Naive Bayes | joint log-likelihood | `proba` (linear NB), `label` | Same reasons as linear classifiers. |
+| Quadratic discriminant analysis | per-class quadratic score | `label` | Same reasons as linear classifiers. |
+| Kernel SVMs, kernel ridge | decision function | `label` (binary) | Same reasons as linear classifiers; the decision value reveals the margin. |
+
+### 3.1 Further classifiers and regressors
+
+* **Linear variants** (RidgeCV, LassoCV, Lars, OrthogonalMatchingPursuit, BayesianRidge, ARDRegression,
+  HuberRegressor, QuantileRegressor, TheilSenRegressor, RANSACRegressor, multi-task models,
+  RidgeClassifier, Perceptron, PassiveAggressive, LogisticRegressionCV, LinearDiscriminantAnalysis):
+  they differ from least squares only in training. Prediction is X.W + b, so they share the linear
+  program and are exact.
+* **PLSRegression, PLSCanonical, CCA**: predict centres X and applies coef_ (already on the unscaled
+  inputs) and intercept_: one exact linear form per target. **ExtraTreeClassifier/Regressor**: a single
+  tree, same program as DecisionTree.
+* **NearestCentroid**: argmin_k ||x - c_k||^2 = argmax_k (2 c_k.x - ||c_k||^2); the scores are linear.
+* **Naive Bayes**: the joint log-likelihood is linear in x for MultinomialNB and ComplementNB, linear in
+  the binarized x for BernoulliNB (the client binarizes with the public threshold), and quadratic for
+  GaussianNB. The softmax of it is scikit-learn's predict_proba.
+* **QuadraticDiscriminantAnalysis and GaussianNB** use a program for sums of squares of linear forms,
+  score_k = sum_r A[k,r] (U_r.x + V_r)^2 + W_k.x + c_k (`_quadratic.py`). GaussianNB squares each input
+  once and shares the squares across classes (depth 2); QDA squares the scaled principal components of
+  each class. In label mode the range of each score difference over the box is bounded by interval
+  arithmetic on the squares, so the input of the sign is guaranteed to lie in [-1, 1].
+* **Kernel SVMs and kernel ridge** (`_kernel.py`): out = sum_i C_i K(s_i, x) + b. Linear kernel: the sum
+  collapses to one linear form. Polynomial kernel: exact power of a linear form. RBF kernel:
+  u_i = ||x - s_i||^2 (depth 1), then exp(-gamma u) by a Chebyshev interpolant (gamma folded into the
+  interpolated function, no extra level). Packing: slot = block * S + sample with one block per support
+  vector, so one polynomial evaluation computes the kernel values of every (support vector, sample) pair
+  of a ciphertext, and a rotation sum adds them. Measured at 128-bit on breast cancer (114 samples), SVC
+  with an RBF kernel went from 141 s with one ciphertext per support vector to 3.7 s. The range of z_i over the box is exact because
+  ||x - s_i||^2 is a sum of independent per-feature terms. Sigmoid kernel: tanh of a linear form on its
+  exact range. The tolerance of each kernel value is approx_tol / max_k sum_i |C_ki|, so the error of the
+  decision function is at most approx_tol. Multiclass SVC computes the one-vs-one decision values; the
+  client applies libsvm's vote (and the one-vs-rest transform of decision_function), as scikit-learn does.
+* **MLPClassifier / MLPRegressor** (scikit-learn's own): with fhe_output="score" they use the
+  neuron-packed program (`_mlp_packed.py`): slot = neuron block * S + sample, so one polynomial
+  evaluation computes the activation of every neuron of a ciphertext. ReLU is positively homogeneous,
+  relu(z) = M relu(z / M), so each neuron is divided by the bound M_j of its guaranteed interval and all
+  neurons share one interpolant on [-1, 1]; M_j is folded into the next layer. Other activations use one
+  interpolant on the union of the intervals. Next layers: rotation sum over the blocks, then masks place
+  each neuron in its block (2 levels). Measured at 128-bit (16 ReLU neurons, 114 samples): 47 s with one
+  ciphertext per neuron, 8.0 s packed. With the identity activation the layers are multiplied into one
+  linear form. NeuralNetClassifier accepts the same program with packing="neuron".
+* **CategoricalNB**: linear in the one-hot encoding of the categories, computed by the client.
+* **GaussianProcessRegressor / Classifier**: the predictive mean (regression) and the latent mean
+  (binary classification) are kernel expansions over the training points (kernel program). RBF with one
+  length scale per feature adds per-feature weights to the squared distance. A fitted length scale that
+  is too small makes the scaled distance too large for CKKS; compilation then refuses with a message.
+* **KNeighborsRegressor**: the KNN program with the top-k indicator weighting (y_j - mean) / k. The rank
+  sign is sized so the error is at most approx_tol times the largest centred target.
+* **ExtraTrees, GradientBoosting, HistGradientBoosting**: the tree program. Gradient boosting adds the
+  constant init / baseline term, measured on calibration data and checked to be constant.
+
+### 3.1b The rest of scikit-learn
+
+* **Meta-estimators** (`meta.py`). When every base model is linear, voting and stacking regressors,
+  multi-output regressors, regressor chains, bagged linear regressors and stacking classifiers on
+  decision functions compute a linear function of x; the weights are composed before compilation.
+  Otherwise the base decision functions are encrypted (one multi-output linear program, or the base
+  model's own program) and the client applies scikit-learn's combination rule after decryption: voting,
+  one-vs-rest, one-vs-one, output codes, calibrators, thresholds, inverse target transform. The wrapper
+  `PostProgram` replaces only the clear post-processing, so deployment works unchanged.
+* **ClassifierChain**: each link's label is an input of the next ones; labels are computed in FHE with
+  composite signs, the range of each link's decision value is bounded over the box and y in [0, 1].
+* **AdaBoost**: SAMME and SAMME.R add a constant vector per leaf (exact tree program); the regressor's
+  weighted median is taken by the client from the per-tree outputs. **Bagging** of trees maps each tree's
+  feature subset back to the input.
+* **Radius neighbours**: [||x - s||^2 <= r^2] = step((r^2 - u) / R) on the exact squared distance u,
+  with R its exact range over the box; votes, or sum and count (the client divides).
+* **Label propagation / spreading**: RBF kernel expansion over the training points with the fitted
+  label distributions as coefficients.
+* **IsotonicRegression**: Chebyshev interpolant of the fitted piecewise-linear function on the
+  calibration interval; the error decreases as 1 / degree and is reported.
+* **Dummy estimators**: the constant is returned as 0 * x + c, so a request looks like any other.
+
+### 3.1c Transformers, pipelines and unsupervised models
+
+* **Feature maps** (`_featuremap.py`): slot-wise maps from one ciphertext per feature to one ciphertext
+  per feature. Any program whose inputs have that structure (feature-major, kernel, neuron and k-NN
+  layouts) can follow them. Each map has an encrypted `apply`, an identical numpy `clear` (with the
+  approximations) and a guaranteed `out_box`.
+* **Affine transformers** (scalers, PCA, SVD, ICA, factor analysis, sparse PCA, random projections, NCA,
+  selectors, feature agglomeration): W and c are read from the fitted transformer (transform of 0 and
+  of the unit vectors) and accepted only if they reproduce `transform` on the calibration data;
+  consecutive affine maps are merged into one weighted sum.
+* **One-dimensional transforms** (power, quantile, spline, additive chi2): the input of each output is
+  found by sweeping each feature over its interval; each 1-D function is interpolated on that interval.
+* **Pipeline**: leading encoders, vectorizers and imputers run on the client; the transformers become
+  feature maps; the final model's program is calibrated on the transformed data plus the corners of the
+  transformed box. Tree models read quantized raw inputs, so their preprocessing must be client-side.
+* **Clustering**: squared distances to the centres; the client takes the nearest centre, the Birch label
+  or walks the bisecting tree. **Isolation forest**: leaf value = path length, summed exactly.
+  **Mixtures**: quadratic forms plus constants measured on calibration data. **Kernel density**: RBF
+  expansion or ball count; the client takes the logarithm. **RandomTreesEmbedding**: the leaf id of each
+  tree; the client one-hot encodes it.
+* **Not supported**: NMF and latent Dirichlet allocation (iterative solvers in transform), Isomap,
+  locally linear embedding, neighbour-graph transformers, local outlier factor.
+
+### 3.2 Threshold comparisons and float precision
+
+scikit-learn trees and XGBoost compare float32(x) with the threshold; HistGradientBoosting compares
+float64. A threshold can coincide with a value of the quantization grid up to float rounding: in one
+gradient boosting model a threshold was 1.7e-7 grid steps below a grid value, and rounding it to the
+grid sent that value to the wrong child. The integer threshold of each comparison is therefore read
+from the library's own comparison evaluated on every grid value (`FeatureQuantizer.threshold`), which
+makes the encrypted comparison agree with the library on every possible input.
+
+## 4. Approximations
+
+- Linear forms over the clipped input box: their exact range is computed by interval arithmetic,
+  so the sigmoid, exp and sign approximations of linear models are evaluated inside their interval.
+- Clipping is never silent: a sample changed by it raises a `CKKSInputRangeWarning` on the client. It is
+  skipped where clipping cannot change the output: trees whose thresholds all lie inside the box (a value
+  beyond the box takes the branches of the box's end). Linear models in `score` mode, affine transformers,
+  PolynomialFeatures and PolynomialCountSketch approximate nothing, so their box only bounds the values; it
+  is widened by one calibration width on each side (`SCORE_RANGE_SLACK`), and inputs that far outside are
+  computed exactly. A transformer that is affine on the calibration range only (MinMaxScaler(clip=True))
+  keeps the calibration box.
+- Chebyshev interpolants: the degree is the smallest of 5, 13, 27, 59, 119, 247, ... (the largest
+  degrees for each Paterson-Stockmeyer depth) whose maximum error on a dense grid meets the tolerance.
+- Comparisons on float inputs use the composite polynomials f_n and g_n of Cheon, Kim and Kim
+  (ASIACRYPT 2020). The number of compositions is chosen by numerical evaluation for the required
+  margin and tolerance. The affine map from sign to step is folded into the last polynomial.
+  Each stage is evaluated as a Chebyshev series on [-1, 1] (`EvalChebyshevSeries`), not in the power
+  basis (`EvalPoly`): the power-basis coefficients of g_4 reach ~110 and cancel, which multiplied the
+  CKKS error (N = 2^16, 40-bit scale: 7e-5 per stage in the power basis, 4e-7 in the Chebyshev basis,
+  same depth). The error matters near a threshold, where each stage amplifies it, including the
+  imaginary part of the slot: with the power basis, inputs near a threshold left [-1, 1] in the complex
+  plane, grew without bound, and the whole ciphertext failed to decrypt (radius neighbours,
+  KBinsDiscretizer at a 35-40-bit scale).
+- Tree comparisons on quantized inputs (`n_bits`, default 6) use the bitwise
+  circuit `[q > T] = sum_i q_i (1 - T_i) prod_{j > i} eq_j`. With a plaintext threshold T each `eq_j`
+  is linear in the encrypted bits, the depth is 3 + ceil(log2(n_bits - 1)) (feature selection, `eq_j`, the
+  suffix products, the product with `q_i (1 - T_i)`), and the result is exact.
+- Neural network activations (default `range_mode="box"`): intervals are propagated layer by layer from
+  the clipping box (interval bound propagation). The interval of a pre-activation is the exact range of its
+  linear form over the propagated box, and the interval of an activation output is the range of the fitted
+  polynomial on that interval, so every clipped input stays inside every approximation interval. With
+  `range_mode="data"` the intervals are measured on the calibration data instead (tighter, lower degree,
+  but an unseen input can leave them: in one ReLU network a test sample produced a pre-activation of 19.6
+  in a neuron calibrated on [-8, 8], and the whole ciphertext failed to decode). The `Square` and `Poly2`
+  activations are polynomials and are evaluated exactly; their intervals are propagated exactly.
+- k-nearest neighbours: `d_j - d_i` is linear in the query because the squared norm of the query
+  cancels, so all pairwise comparisons cost one plaintext-weighted sum followed by one composite sign.
+
+## 5. Measured implementation choices
+
+- Thread count: on the development machine (Intel i5-1145G7, WSL2) with N = 4096, OpenFHE's default
+  thread count gave 127 ms per encryption and 263 ms per multiplication; with `OMP_NUM_THREADS=1` set
+  before loading OpenFHE, 4.2 ms and 14 ms. Calling `omp_set_num_threads` at runtime only reduced
+  them to 50 ms and 223 ms, so the variable is set at import time.
+- Plaintext constants are encoded once per call and level, with a bounded cache, because an encoded
+  plaintext is as large as half a ciphertext.
+- The client artifact of the deployment module contains each program's client view, which excludes
+  weights, thresholds, leaf values, approximation ranges and the k-NN training set. Messages between
+  client and server use a length-prefixed binary format and are never unpickled.

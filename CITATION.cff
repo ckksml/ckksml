@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "ckksml: encrypted inference for machine learning models with CKKS"
+abstract: >-
+  ckksml evaluates scikit-learn, XGBoost and PyTorch models on data encrypted with the CKKS homomorphic
+  encryption scheme, behind the scikit-learn estimator interface.
+authors:
+  - family-names: Ferreira
+    given-names: Bryan Kano
+version: 0.1.0
+date-released: 2026-12-15
+license: BSD-3-Clause
+repository-code: "https://github.com/ckksml/ckksml"
+keywords:
+  - homomorphic encryption
+  - CKKS
+  - privacy-preserving machine learning
+  - encrypted inference
+  - scikit-learn
+  - XGBoost
+  - PyTorch

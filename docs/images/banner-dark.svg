@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 170" width="800" height="170" role="img" aria-labelledby="t">
+<title id="t">ckksml: Ring the armadillo and the library name</title>
+<style>
+.ring-a, .m-rim { fill: #7fb0e6; } .ring-b { fill: #34506f; }
+.m-skin, .m-lid { fill: #d3bba8; } .m-skin2 { fill: #a88f7d; } .m-blush { fill: #c98585; opacity: 0.7; }
+.m-ink { fill: #262b33; } .m-eye { fill: #fff; } .m-shadow { fill: #161b22; }
+.m-gap { stroke: #0d1117; stroke-width: 1.6; }
+.m-claw, .m-line, .m-glass { fill: none; stroke: #262b33; stroke-width: 1.3; stroke-linecap: round; }
+.m-claw { stroke: #a88f7d; }
+.word { font-family: -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Arial, &quot;Noto Sans&quot;, sans-serif; font-weight: 600; letter-spacing: -0.01em; fill: #e6edf3; }
+.tag { font-family: -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Arial, &quot;Noto Sans&quot;, sans-serif; font-weight: 400; fill: #9198a1; }
+</style>
+<g transform="translate(4 8) scale(1.48)"><defs><clipPath id="shell-clip-readme"><path d="M34 78C34 40 58 20 86 20C116 20 134 42 134 78Z"/></clipPath></defs><ellipse class="m-shadow" cx="86" cy="92" rx="60" ry="4"/><g class="m-standing">
+  <g class="m-leg leg-b"><rect class="m-skin2" x="58" y="72" width="11" height="16" rx="5"/></g>
+  <g class="m-leg leg-a"><rect class="m-skin2" x="99" y="72" width="11" height="16" rx="5"/></g>
+  <g class="m-leg leg-a"><rect class="m-skin" x="45" y="72" width="12" height="18" rx="5.5"/><path class="m-claw" d="M47 90v2M51 90v2M55 90v2"/></g>
+  <g class="m-leg leg-b"><rect class="m-skin" x="111" y="72" width="12" height="18" rx="5.5"/><path class="m-claw" d="M113 90v2M117 90v2M121 90v2"/></g>
+  <g class="m-body"><path class="m-skin" d="M128 70C142 71 154 78 164 89C156 88 142 83 126 79Z"/>
+  <g clip-path="url(#shell-clip-readme)"><rect class="ring-a" x="34.0" y="14" width="12.5" height="68"/><rect class="ring-a" x="46.5" y="14" width="12.5" height="68"/><rect class="ring-a" x="59.0" y="14" width="12.5" height="68"/><rect class="ring-a" x="71.5" y="14" width="12.5" height="68"/><rect class="ring-a" x="84.0" y="14" width="12.5" height="68"/><rect class="ring-a" x="96.5" y="14" width="12.5" height="68"/><rect class="ring-b" x="109.0" y="14" width="12.5" height="68"/><rect class="ring-b" x="121.5" y="14" width="12.5" height="68"/><path class="m-gap" d="M46.5 14v68M59 14v68M71.5 14v68M84 14v68M96.5 14v68M109 14v68M121.5 14v68"/></g>
+  <path class="m-rim" d="M32 78C32 74 136 74 136 78C136 82 32 82 32 78Z"/>
+  <path class="m-skin" d="M36 50C33 40 38 35 43 39C45 42 44 48 41 52Z"/><path class="m-blush" d="M38 47C37 42 39 40 41 42C42 44 41 47 40 49Z"/>
+  <path class="m-skin" d="M46 50C31 45 16 57 7 70C4 74 6 79 11 79C24 80 35 81 47 81Z"/>
+  <path class="ring-a" d="M46 50C35 46 24 51 16 60C27 57 37 57 46 60Z"/>
+  <ellipse class="m-blush" cx="31" cy="72" rx="3.6" ry="2"/>
+  <circle class="m-ink" cx="27" cy="65" r="2.6"/><circle class="m-eye" cx="27.9" cy="64.1" r="0.9"/><circle class="m-glass" cx="27" cy="65" r="5.6"/><path class="m-glass" d="M32.5 64 42 60.5"/><circle class="m-ink" cx="7.2" cy="73" r="2.1"/><path class="m-line" d="M14 76.5q3 2 6.5 0"/>
+</g></g></g>
+<text class="word" x="268" y="98" font-size="72">ckksml</text>
+<text class="tag" x="271" y="136" font-size="21">Encrypted machine learning inference with CKKS</text>
+</svg>

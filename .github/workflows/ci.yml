@@ -1,0 +1,71 @@
+# Test suite, without the slow 128-bit tests (pytest -m slow runs them), with the oldest supported versions of
+# the dependencies (.github/constraints-oldest.txt) and with their latest releases.
+name: ci
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"     # weekly: new releases of the dependencies are tested before users meet them
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - run: ruff check ckksml tests examples
+
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and check the distributions
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          python -m twine check --strict dist/*
+
+  docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image (its last step imports the three modules)
+        run: docker build -t ckksml .
+
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        deps: [oldest, latest]
+    name: tests (${{ matrix.deps }} dependencies)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"     # the openfhe package on PyPI is built for CPython 3.12 only
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip wheel "setuptools>=64"
+          # the PyPI version of openfhe carries the Ubuntu release it was built for
+          pip install "openfhe==1.6.1.0.24.4"
+          constraints=""
+          if [ "${{ matrix.deps }}" = "oldest" ]; then constraints="-c .github/constraints-oldest.txt"; fi
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu $constraints -e ".[xgboost,torch,test]"
+          # the openfhe wheel ships libgomp.so while its libraries load libgomp.so.1
+          lib="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/openfhe/lib"
+          if [ -e "$lib/libgomp.so" ] && [ ! -e "$lib/libgomp.so.1" ]; then ln -s libgomp.so "$lib/libgomp.so.1"; fi
+          pip freeze
+      - name: Tests
+        run: python -m pytest -q

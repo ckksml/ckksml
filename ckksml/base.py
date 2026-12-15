@@ -1,0 +1,347 @@
+"""Base classes: scikit-learn estimators whose inference can run on CKKS-encrypted data.
+
+Life cycle:
+
+    model = LogisticRegression(C=0.5, fhe_output="proba")      # every sklearn parameter + CKKS ones
+    model.fit(X_train, y_train)                                 # trains the sklearn model in the clear
+    model.compile(X_train)                                      # calibrates ranges, builds the CKKS program,
+                                                                # measures depth/rotations, picks parameters
+    model.predict(X_test, fhe="disable" | "simulate" | "execute")
+
+What happens in ``predict(..., fhe="execute")`` (``_fhe_run``):
+
+    client:  clip inputs to the calibrated box -> pack into slot vectors -> encrypt
+    server:  program.forward(OpenFHEBackend, ciphertexts)          (only evaluation keys needed)
+    client:  decrypt -> unpack -> clear post-processing (only what is NOT done in FHE)
+
+Each model provides a ``CKKSProgram`` (see ``program.py``) describing packing, the
+encrypted forward pass and the clear post-processing.
+"""
+
+import copy
+import inspect
+import time
+from typing import Any
+
+import numpy as np
+from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
+from sklearn.utils.validation import check_is_fitted
+
+from .ckks.backend import DepthTracker, NumpyBackend, OpenFHEBackend, Tracked
+from .ckks.context import CKKSContext
+from .ckks.params import CKKSParams
+from .common.fhe_mode import FheMode
+from .common.utils import to_numpy_2d
+
+_ALL_MODELS = []
+
+# parameters every CKKS estimator accepts on top of the scikit-learn ones
+COMMON_EXTRA_PARAMS: dict[str, Any] = {
+    "ckks_params": None,        # CKKSParams | dict | None (defaults: 128-bit, auto depth/scale/ring)
+    "clip_inputs": True,        # clip client inputs to the calibration box (guarantees approximation ranges)
+    "input_margin": 0.0,        # relative widening of the calibration box
+    # how the box is chosen: None (data min/max), (n_features, 2) array, QuantileBounds, DPBounds
+    "input_bounds": None,
+    "packing": "auto",          # "auto" | "feature" | "sample" (models that support both)
+}
+
+
+def _install_init(cls):
+    """Give ``cls`` an ``__init__`` whose signature = sklearn parameters + CKKS parameters.
+
+    scikit-learn discovers parameters through ``inspect.signature(cls.__init__)``; setting
+    ``__signature__`` makes get_params/set_params/clone and GridSearchCV work with *all* parameters
+    of the installed scikit-learn version, without hand-copying them.
+    """
+    params = [inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD)]
+    seen = {"self"}
+    sk_cls = cls.sklearn_model_class
+    for src in _signature_sources(cls):
+        for p in inspect.signature(src.__init__).parameters.values():
+            if p.name in seen or p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+                continue
+            params.append(p.replace(kind=inspect.Parameter.KEYWORD_ONLY))
+            seen.add(p.name)
+    for extra_cls in reversed(cls.__mro__):
+        for name, default in getattr(extra_cls, "_extra_params", {}).items():
+            if name in seen:
+                params = [q.replace(default=default) if q.name == name else q for q in params]
+                continue
+            params.append(inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=default))
+            seen.add(name)
+    sig = inspect.Signature(params)
+
+    def __init__(self, **kwargs):
+        bound = sig.bind(self, **kwargs)
+        bound.apply_defaults()
+        for k, v in bound.arguments.items():
+            if k != "self":
+                setattr(self, k, v)
+
+    __init__.__signature__ = sig
+    __init__.__doc__ = (f"{cls.__name__}: all parameters of {sk_cls.__module__}.{sk_cls.__name__}"
+                        f" plus CKKS parameters {sorted(n for n in seen if n not in _sk_names(cls))}.")
+    cls.__init__ = __init__
+
+
+def _signature_sources(cls):
+    """Classes whose __init__ signatures define the wrapped model's parameters (e.g. XGBoost's
+    XGBClassifier forwards **kwargs to XGBModel, so both are needed)."""
+    return getattr(cls, "_signature_sources", None) or (cls.sklearn_model_class,)
+
+
+def _sk_names(cls):
+    names = set()
+    for src in _signature_sources(cls):
+        names |= {p.name for p in inspect.signature(src.__init__).parameters.values()
+                  if p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)}
+    return names
+
+
+class CKKSCircuit:
+    """What ``compile`` returns: the crypto context and the compiled program (``model.fhe_circuit``)."""
+
+    def __init__(self, context: CKKSContext, program, tracker: DepthTracker):
+        self.context = context
+        self.program = program
+        self.op_counts = dict(tracker.ops)
+        self.program_depth = tracker.max_depth
+
+    def keygen(self, force: bool = False):
+        return self.context.keygen(force=force)
+
+    def describe(self) -> dict[str, Any]:
+        d = dict(self.context.describe())
+        d["program_depth"] = self.program_depth
+        d["op_counts_per_group"] = self.op_counts
+        d.update(self.program.describe())
+        return d
+
+    def key_sizes(self):
+        return self.context.key_sizes()
+
+
+def _requires_fit(est) -> bool:
+    """The estimator tag ``requires_fit``: ``sklearn.utils.get_tags`` (scikit-learn >= 1.6), else the dict of
+    ``_get_tags`` (earlier versions)."""
+    try:
+        from sklearn.utils import get_tags
+    except ImportError:
+        get_tags = None
+    if get_tags is not None:
+        return bool(get_tags(est).requires_fit)
+    tags = est._get_tags() if hasattr(est, "_get_tags") else {}
+    return bool(tags.get("requires_fit", True))
+
+
+class BaseCKKSEstimator(BaseEstimator):
+    """Common machinery. Subclasses set ``sklearn_model_class`` and implement ``_make_program``."""
+
+    sklearn_model_class = None
+    _extra_params: dict[str, Any] = COMMON_EXTRA_PARAMS
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if cls.__dict__.get("sklearn_model_class") is not None:
+            _install_init(cls)
+            _ALL_MODELS.append(cls)
+
+    # ------------------------------------------------------------------ sklearn plumbing
+    def __getattr__(self, name: str):
+        # expose the fitted attributes of the wrapped model (coef_, classes_, n_features_in_, ...)
+        if name.endswith("_") and not name.startswith("__") and "sklearn_model" in self.__dict__:
+            return getattr(self.__dict__["sklearn_model"], name)
+        raise AttributeError(f"{type(self).__name__!s} has no attribute {name!r}")
+
+    @classmethod
+    def _sklearn_param_names(cls):
+        return [n for n in _sk_names(cls) if n != "self"]
+
+    def get_sklearn_params(self) -> dict[str, Any]:
+        names = set(self._sklearn_param_names())
+        return {k: v for k, v in self.get_params(deep=False).items() if k in names}
+
+    def _ckks_params(self) -> CKKSParams:
+        return CKKSParams.from_any(self.ckks_params)
+
+    # ------------------------------------------------------------------ training
+    def fit(self, X, y, **fit_params):
+        """Train the wrapped scikit-learn model in the clear."""
+        X = to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False))
+        self.sklearn_model = self.sklearn_model_class(**self.get_sklearn_params())
+        self.sklearn_model.fit(X, y, **fit_params)
+        self._on_fitted(X)
+        return self
+
+    @classmethod
+    def from_sklearn_model(cls, sklearn_model, X=None, **ckks_kwargs):
+        """Wrap an already-fitted scikit-learn model (optionally compiling it on ``X``)."""
+        check_is_fitted(sklearn_model)
+        if not isinstance(sklearn_model, cls.sklearn_model_class):
+            raise TypeError(f"Expected a {cls.sklearn_model_class.__name__}, got {type(sklearn_model).__name__}")
+        params = {k: v for k, v in sklearn_model.get_params(deep=False).items() if k in cls._sklearn_param_names()}
+        model = cls(**params, **ckks_kwargs)
+        model.sklearn_model = copy.deepcopy(sklearn_model)
+        model._on_fitted(None)
+        if X is not None:
+            model.compile(X)
+        return model
+
+    def _on_fitted(self, X):
+        """Hook: reset compilation state after (re)fitting."""
+        self.fhe_circuit = None
+        self.program_ = None
+
+    def check_model_is_fitted(self):
+        if "sklearn_model" not in self.__dict__:
+            raise AttributeError(f"{type(self).__name__} is not fitted; call fit() or from_sklearn_model() first")
+        if _requires_fit(self.sklearn_model):    # stateless estimators (e.g. SparseCoder) have nothing to fit
+            check_is_fitted(self.sklearn_model)
+
+    # ------------------------------------------------------------------ compilation
+    def _make_program(self, X_calib: np.ndarray):
+        raise NotImplementedError
+
+    def compile(self, X, **_ignored) -> CKKSCircuit:
+        """Calibrate on representative data, build the CKKS program and size the crypto context.
+
+        1. ``_make_program``: model constants, input box, polynomial approximations (on calibrated
+           ranges) and output mode;
+        2. dry run on ``DepthTracker`` -> exact multiplicative depth;
+        3. choose scale / ring dimension (smallest secure N) -> ``CKKSContext``;
+        4. second dry run with the real slot count -> rotation keys actually needed.
+        Key generation is lazy (first ``execute``) or explicit via ``fhe_circuit.keygen()``.
+        """
+        self.check_model_is_fitted()
+        X = to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False))
+        t0 = time.perf_counter()
+        program = self._make_program(X)
+        params = self._ckks_params()
+
+        probe = DepthTracker(slots=1 << 15, technique=params.scaling_technique)
+        self._trace(program, probe)
+        ctx = CKKSContext(params, probe.max_depth, max_abs_value=program.value_bound())
+        tracker = DepthTracker(slots=ctx.slots, technique=params.scaling_technique)
+        self._trace(program, tracker)
+        if tracker.max_depth != probe.max_depth:
+            raise RuntimeError("program depth depends on the slot count; this is a bug in the program")
+        ctx.rotations = sorted(tracker.rotations | program.extra_rotations(ctx.slots))
+        self.program_ = program
+        self.fhe_circuit = CKKSCircuit(ctx, program, tracker)
+        self.compile_time_ = time.perf_counter() - t0
+        return self.fhe_circuit
+
+    def _trace(self, program, backend: DepthTracker):
+        """Dry-run every layout the program can use (e.g. both packings for packing='auto')."""
+        for n in program.trace_counts(backend.slots):
+            layout = program.layout(backend.slots, n_samples=n)
+            for g in range(layout.n_groups):
+                program.forward(backend, [Tracked(0) for _ in range(layout.n_inputs(g))], layout, g)
+
+    def keygen(self, force: bool = False):
+        self._check_compiled()
+        return self.fhe_circuit.keygen(force=force)
+
+    def _check_compiled(self):
+        if getattr(self, "fhe_circuit", None) is None:
+            raise AttributeError("The model is not compiled; call compile(X) first")
+
+    # ------------------------------------------------------------------ inference
+    def _fhe_run(self, X, fhe: FheMode) -> np.ndarray:
+        """Run the program on X (simulate or execute). Returns the unpacked FHE outputs."""
+        self._check_compiled()
+        program, ctx = self.program_, self.fhe_circuit.context
+        ctx.activate()
+        # client: clipping (clear)
+        X = program.preprocess(to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False)))
+        layout = program.layout(ctx.slots, n_samples=len(X))
+        timings = {"encrypt": 0.0, "server": 0.0, "decrypt": 0.0}
+        outs_per_group = []
+        backend = NumpyBackend(ctx.slots) if fhe == FheMode.SIMULATE else OpenFHEBackend(ctx)
+        for g, vectors in enumerate(layout.pack(X)):
+            if fhe == FheMode.SIMULATE:
+                outs_per_group.append(program.forward(backend, vectors, layout, g))
+                continue
+            t0 = time.perf_counter()
+            cts = [ctx.encrypt(v) for v in vectors]
+            t1 = time.perf_counter()
+            out_cts = program.forward(backend, cts, layout, g)
+            t2 = time.perf_counter()
+            outs_per_group.append([ctx.decrypt(c) for c in out_cts])
+            t3 = time.perf_counter()
+            timings["encrypt"] += t1 - t0
+            timings["server"] += t2 - t1
+            timings["decrypt"] += t3 - t2
+            if g == 0:
+                timings["input_ciphertexts_per_group"] = len(cts)
+                timings["output_ciphertexts_per_group"] = len(out_cts)
+        timings["n_groups"] = layout.n_groups
+        timings["n_samples"] = len(X)
+        timings["op_counts"] = dict(backend.ops)
+        self.last_run_ = {"mode": fhe.value, **timings}
+        return layout.unpack(outs_per_group, len(X))
+
+    def _raw_predict(self, X, fhe) -> np.ndarray:
+        """FHE (or clear) output of the program, before clear post-processing."""
+        fhe = FheMode.validate(fhe)
+        return self._fhe_run(X, fhe)
+
+
+class CKKSRegressorMixin(RegressorMixin):
+    def predict(self, X, fhe="disable"):
+        fhe = FheMode.validate(fhe)
+        self.check_model_is_fitted()
+        if fhe == FheMode.DISABLE:
+            return self.sklearn_model.predict(to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False)))
+        y = np.asarray(self.program_.postprocess_predict(self._raw_predict(X, fhe)))
+        try:                 # (n,) or (n, 1), as scikit-learn returns for this model
+            ndim = np.ndim(self.sklearn_model.predict(to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False))[:1]))
+        except Exception:  # pragma: no cover
+            ndim = y.ndim
+        if ndim == 2 and y.ndim == 1:
+            y = y.reshape(-1, 1)
+        elif ndim == 1 and y.ndim == 2 and y.shape[1] == 1:
+            y = y.ravel()
+        return y
+
+
+class CKKSClassifierMixin(ClassifierMixin):
+    def predict(self, X, fhe="disable"):
+        fhe = FheMode.validate(fhe)
+        self.check_model_is_fitted()
+        if fhe == FheMode.DISABLE:
+            return self.sklearn_model.predict(to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False)))
+        idx = self.program_.postprocess_predict(self._raw_predict(X, fhe))
+        return self.classes_[idx]
+
+    def predict_proba(self, X, fhe="disable"):
+        fhe = FheMode.validate(fhe)
+        self.check_model_is_fitted()
+        if fhe == FheMode.DISABLE:
+            return self.sklearn_model.predict_proba(to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False)))
+        return self.program_.postprocess_proba(self._raw_predict(X, fhe))
+
+    def decision_function(self, X, fhe="disable"):
+        fhe = FheMode.validate(fhe)
+        self.check_model_is_fitted()
+        if fhe == FheMode.DISABLE:
+            return self.sklearn_model.decision_function(to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False)))
+        return self.program_.postprocess_decision(self._raw_predict(X, fhe))
+
+
+def all_models():
+    """All public estimator classes of ckksml: scikit-learn, and XGBoost / PyTorch when installed."""
+    import contextlib
+    import importlib
+
+    for module in ("ckksml.xgboost", "ckksml.torch"):
+        with contextlib.suppress(ImportError):      # optional dependency not installed
+            importlib.import_module(module)
+    return list(_ALL_MODELS)
+
+
+def model_classes_for(sk_cls) -> list:
+    """The ckksml classes that wrap the class ``sk_cls``. The classes already imported are searched first;
+    ckksml.xgboost and ckksml.torch (and with them XGBoost and PyTorch) are imported only when none matches."""
+    found = [cls for cls in _ALL_MODELS if cls.sklearn_model_class is sk_cls]
+    return found or [cls for cls in all_models() if cls.sklearn_model_class is sk_cls]

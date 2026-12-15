@@ -1,0 +1,183 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.svg">
+    <img alt="ckksml" src="docs/images/banner-light.svg" width="640">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ckksml/ckksml/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ckksml/ckksml/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/ckksml/ckksml/releases"><img alt="Release" src="https://img.shields.io/github/v/release/ckksml/ckksml"></a>
+  <a href="#installation"><img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-blue"></a>
+  <a href="LICENSE"><img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-blue"></a>
+</p>
+
+Encrypted inference for scikit-learn, XGBoost and PyTorch models with the CKKS homomorphic encryption scheme.
+
+ckksml evaluates trained models on encrypted data. The client encrypts its samples, the server computes the
+predictions on the ciphertexts, and only the client can decrypt the result. The cryptography comes from
+[OpenFHE](https://github.com/openfheorg/openfhe-development).
+
+Every ckksml model is a scikit-learn estimator with the class name and the parameters of the model it wraps.
+Encryption adds a `compile` step and an `fhe` argument to the prediction methods, and ckksml chooses the
+encryption parameters, the multiplicative depth and the polynomial approximations itself.
+
+CKKS packs thousands of values into one ciphertext, so one encrypted evaluation processes a whole batch of
+samples at about the cost of one. ckksml is built around that property.
+
+## Example
+
+```python
+from ckksml.sklearn import LogisticRegression      # instead of sklearn.linear_model
+
+model = LogisticRegression(C=1.0)
+model.fit(X_train, y_train)                         # training in the clear
+model.compile(X_train)                              # calibration and CKKS parameters
+
+y_pred = model.predict(X_test, fhe="execute")       # encrypt, compute on ciphertexts, decrypt
+```
+
+| `fhe=` | What runs |
+|---|---|
+| `"disable"` | the original model on clear data |
+| `"simulate"` | the encrypted program on clear data, with the same polynomial approximations and no noise |
+| `"execute"` | the encrypted program on CKKS ciphertexts |
+
+`compile(X)` records the range of every feature in `X`. Each polynomial approximation is valid only inside that
+range, so the client clips its inputs to it before encryption and reports every clipped sample with a
+`CKKSInputRangeWarning`. Compile with data that covers the inputs you expect. Linear models in their default mode
+and affine or polynomial transformers approximate nothing and accept inputs up to one range width outside it
+without clipping. Trees are not affected, since a value beyond the range takes the same branches as the end of
+the range.
+
+More in [`examples/`](examples): a client-server deployment and a model whose calibration range is computed
+with differential privacy.
+
+## Installation
+
+The cryptography comes from the `openfhe` package, which PyPI provides for Linux x86-64 and CPython 3.12.
+
+```bash
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install "openfhe==1.6.1.0.24.4"     # the suffix is the Ubuntu release it was built for (24.04)
+pip install "ckksml @ git+https://github.com/ckksml/ckksml@v0.1.0"
+pip install "ckksml[xgboost,torch] @ git+https://github.com/ckksml/ckksml@v0.1.0"   # with XGBoost and PyTorch
+```
+
+If importing OpenFHE fails with `libgomp.so.1`, create the link once:
+
+```bash
+cd "$(python -c 'import openfhe, os; print(os.path.dirname(openfhe.__file__))')/lib" && ln -s libgomp.so libgomp.so.1
+```
+
+| Platform | How |
+|---|---|
+| Linux x86-64 | `pip`, as above. Tested on Ubuntu 24.04. |
+| Windows 10 and 11 | inside WSL 2 with Ubuntu 24.04, as on Linux, or with the Docker image |
+| macOS | the Docker image. On Apple silicon it runs under x86-64 emulation, several times slower. |
+
+```bash
+docker build -t ckksml https://github.com/ckksml/ckksml.git#v0.1.0
+docker run --rm -it -v "$PWD:/work" ckksml python my_script.py
+```
+
+Supported versions are numpy 1.26 or later, scikit-learn 1.5 or later, XGBoost 1.6.2 or later, PyTorch 2.3 or
+later and skorch 0.11 or later. The CI tests the oldest of these and the latest releases every week.
+
+## Supported models
+
+| Library | Module | Classes | Extra |
+|---|---|---|---|
+| scikit-learn | `ckksml.sklearn` | 161: every classifier and regressor of scikit-learn 1.5, the clustering, outlier, density and transformer estimators that predict or transform new data, and pipelines | none |
+| XGBoost | `ckksml.xgboost` | `XGBClassifier`, `XGBRegressor`, `XGBRFClassifier`, `XGBRFRegressor`, `XGBRanker` | `ckksml[xgboost]` |
+| PyTorch | `ckksml.torch` | `NeuralNetClassifier`, `NeuralNetRegressor` with the skorch interface, trained in `fit` or wrapped from a fitted skorch net, and the activations `Square` and `Poly2` | `ckksml[torch]` |
+
+`ckksml.sklearn` imports neither XGBoost nor PyTorch. Estimators without a prediction for new data, such as
+DBSCAN and t-SNE, do not apply, and those that run a solver or a neighbour search at prediction time, such as
+NMF, Isomap and the local outlier factor, are not supported.
+
+The argument `fhe_output` chooses how much of a model runs on encrypted data, for example the score, the
+probabilities or the label of a classifier. The default stops where the rest of the prediction is a function of
+values the client decrypts. The docstring of each module says what is encrypted for its models, and
+[`DESIGN.md`](DESIGN.md) explains how and why.
+
+## Deployment
+
+```python
+from ckksml.deployment import FHEModelClient, FHEModelDev, FHEModelServer
+
+FHEModelDev("deploy/", model).save()                 # model owner: deploy/server.zip, deploy/client.zip
+
+client = FHEModelClient("deploy/", key_dir="keys/")   # client: the secret key stays in keys/
+client.generate_private_and_evaluation_keys()
+evaluation_keys = client.get_serialized_evaluation_keys()
+request = client.encrypt_serialize(X)
+
+response = FHEModelServer("deploy/").run(request, evaluation_keys)   # server: ciphertexts and public keys only
+
+y_pred = client.predict(response)
+```
+
+The client archive holds the crypto context, the input range, the packing layout and the clear
+post-processing, but no weights, thresholds or leaf values. Ciphertexts and keys travel in a length-prefixed
+binary format, so neither side deserializes executable objects received from the other.
+
+## Batching and performance
+
+The cost of an encrypted request depends on how many ciphertexts it fills, not on how many samples it holds.
+A request of one sample and a request of thousands cost about the same until a group of ciphertexts is full, so
+the cost per sample falls by orders of magnitude as requests grow. Linear models answer in milliseconds,
+while trees, ensembles and neural networks take seconds to minutes per request and suit batch scoring.
+
+Compared with [Concrete ML](https://github.com/zama-ai/concrete-ml), which runs the same models in TFHE one
+sample at a time, ckksml is slower on a single sample for most models and faster per sample on batches.
+CKKS ciphertexts are large, however. A request to a tree model takes hundreds of megabytes, and evaluation
+keys range from a few megabytes for linear models to hundreds of megabytes for trees, so the network can
+outweigh the computation.
+
+## Security model
+
+- The server is honest but curious. It follows the protocol and learns nothing from the ciphertexts. ckksml
+  does not verify the computation, so a malicious server could return a wrong result.
+- The default parameters target 128-bit security under the HE standard. `security_level="none"` exists only for
+  tests.
+- Decrypted results must stay with the client, since CKKS decryptions returned to the server can leak the
+  secret key.
+- The model is only partly protected against the client, which decrypts approximate values and could learn
+  about the model from its queries, as with any prediction API.
+- The input range is public to the client. By default it holds the minimum and maximum of each feature in the
+  calibration data. `input_bounds` replaces them with bounds given in advance, quantiles
+  (`ckksml.bounds.QuantileBounds`) or quantiles computed with differential privacy (`ckksml.bounds.DPBounds`).
+
+[`SECURITY.md`](SECURITY.md) gives the details and how to report a vulnerability.
+
+## Limitations
+
+- Training happens in the clear.
+- CKKS bootstrapping is not used, so the depth of a model is limited by the largest ring dimension that fits in
+  memory. Models with many comparisons, such as nearest neighbours, need ring dimensions of 2^16 or more and
+  several gigabytes of keys.
+- Inputs outside the calibration range are clipped, and their predictions can differ from the clear model.
+- A ciphertext holds the samples of one client, since they share its key. Requests of different clients are
+  not merged.
+
+## Contributing
+
+Development setup, checks and releases are in [`CONTRIBUTING.md`](CONTRIBUTING.md). Bugs and questions go to
+the [issues](https://github.com/ckksml/ckksml/issues).
+
+## Acknowledgements
+
+ckksml is directly inspired by [Concrete ML](https://github.com/zama-ai/concrete-ml), developed by Zama, which
+brought homomorphic encryption to data scientists through the interface they already use: scikit-learn
+estimators, a `compile` step and an `fhe` argument to the prediction methods. ckksml follows that interface on
+another scheme, CKKS. It contains no code from Concrete ML, which Zama distributes under its own license.
+
+## Citation
+
+If you use ckksml in your work, please cite it with the metadata in [`CITATION.cff`](CITATION.cff), which GitHub
+also offers as "Cite this repository".
+
+## License
+
+BSD 3-Clause, see [`LICENSE`](LICENSE).

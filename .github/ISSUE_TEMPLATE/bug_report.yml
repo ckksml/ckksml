@@ -1,0 +1,28 @@
+name: Bug report
+description: A model that fails to compile, a wrong prediction, a crash or an installation problem.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got, with the full error message.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Script that reproduces it
+      description: A short script, ideally on a dataset shipped with scikit-learn. Say whether the problem appears with fhe="simulate" or only with fhe="execute".
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: Output of the command below.
+      value: |
+        python -c "import sys, platform, ckksml, openfhe, numpy, sklearn; print(sys.version, platform.platform(), 'ckksml', ckksml.__version__, 'numpy', numpy.__version__, 'scikit-learn', sklearn.__version__)"
+    validations:
+      required: true
