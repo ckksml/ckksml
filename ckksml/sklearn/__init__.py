@@ -5,6 +5,7 @@ neither xgboost nor torch.
 """
 
 from ..base import all_models
+from . import linear_model as _linear_model
 from .cluster import AffinityPropagation, Birch, BisectingKMeans, KMeans, MeanShift, MiniBatchKMeans
 from .cross_decomposition import CCA, PLSCanonical, PLSRegression
 from .discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
@@ -48,8 +49,6 @@ from .linear_model import (
     MultiTaskLassoCV,
     OrthogonalMatchingPursuit,
     OrthogonalMatchingPursuitCV,
-    PassiveAggressiveClassifier,
-    PassiveAggressiveRegressor,
     Perceptron,
     QuantileRegressor,
     RANSACRegressor,
@@ -102,5 +101,9 @@ from .svm import SVC, SVR, LinearSVC, LinearSVR, NuSVC, NuSVR
 from .transformers import *  # noqa: F401,F403  (one class per supported scikit-learn transformer)
 from .transformers import Pipeline, make_pipeline
 from .tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
+
+for _name in ("PassiveAggressiveClassifier", "PassiveAggressiveRegressor"):  # removed in scikit-learn 1.10
+    if hasattr(_linear_model, _name):
+        globals()[_name] = getattr(_linear_model, _name)
 
 __all__ = sorted(n for n in dir() if n[0].isupper()) + ["all_models", "make_pipeline"]

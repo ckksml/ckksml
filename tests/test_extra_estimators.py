@@ -63,19 +63,22 @@ LINEAR_REGRESSORS = [
     (cs.OrthogonalMatchingPursuit, {}), (cs.OrthogonalMatchingPursuitCV, {"cv": 3}), (cs.BayesianRidge, {}),
     (cs.ARDRegression, {}), (cs.HuberRegressor, {"max_iter": 500}), (cs.QuantileRegressor, {"alpha": 0.0}),
     (cs.TheilSenRegressor, {"random_state": 0}), (cs.RANSACRegressor, {"random_state": 0}),
-    (cs.PassiveAggressiveRegressor, {"random_state": 0}),
 ]
+if hasattr(cs, "PassiveAggressiveRegressor"):  # removed in scikit-learn 1.10
+    LINEAR_REGRESSORS.append((cs.PassiveAggressiveRegressor, {"random_state": 0}))
 MULTITASK = [(cs.PLSRegression, {"n_components": 3}), (cs.PLSCanonical, {"n_components": 2}),
              (cs.CCA, {"n_components": 2}), (cs.MultiTaskLasso, {"alpha": 0.1}), (cs.MultiTaskElasticNet, {"alpha": 0.1}),
              (cs.MultiTaskLassoCV, {"cv": 3}), (cs.MultiTaskElasticNetCV, {"cv": 3})]
 LINEAR_CLASSIFIERS = [
     (cs.RidgeClassifier, {}, "binary"), (cs.RidgeClassifier, {}, "multiclass"), (cs.RidgeClassifierCV, {}, "multiclass"),
-    (cs.Perceptron, {"random_state": 0}, "multiclass"), (cs.PassiveAggressiveClassifier, {"random_state": 0}, "binary"),
+    (cs.Perceptron, {"random_state": 0}, "multiclass"),
     (cs.LogisticRegressionCV, {"cv": 3, "max_iter": 500}, "multiclass"),
     (cs.LinearDiscriminantAnalysis, {}, "binary"), (cs.LinearDiscriminantAnalysis, {}, "multiclass"),
     (cs.NearestCentroid, {}, "multiclass"), (cs.MultinomialNB, {}, "counts"), (cs.ComplementNB, {}, "counts"),
     (cs.MultinomialNB, {}, "counts2"), (cs.BernoulliNB, {"binarize": 2.0}, "counts"),
 ]
+if hasattr(cs, "PassiveAggressiveClassifier"):  # removed in scikit-learn 1.10
+    LINEAR_CLASSIFIERS.append((cs.PassiveAggressiveClassifier, {"random_state": 0}, "binary"))
 
 
 @pytest.mark.parametrize("cls,kw", LINEAR_REGRESSORS, ids=lambda v: getattr(v, "__name__", ""))

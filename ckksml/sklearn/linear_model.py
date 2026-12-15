@@ -192,8 +192,10 @@ class RANSACRegressor(_LinearRegressorBase):
         return inner.coef_, getattr(inner, "intercept_", 0.0)
 
 
-class PassiveAggressiveRegressor(_LinearRegressorBase):
-    sklearn_model_class = sk_lm.PassiveAggressiveRegressor
+if hasattr(sk_lm, "PassiveAggressiveRegressor"):  # removed in scikit-learn 1.10
+
+    class PassiveAggressiveRegressor(_LinearRegressorBase):
+        sklearn_model_class = sk_lm.PassiveAggressiveRegressor
 
 
 class SGDRegressor(_LinearRegressorBase):
@@ -233,8 +235,10 @@ class Perceptron(_LinearClassifierBase):
     sklearn_model_class = sk_lm.Perceptron
 
 
-class PassiveAggressiveClassifier(_LinearClassifierBase):
-    sklearn_model_class = sk_lm.PassiveAggressiveClassifier
+if hasattr(sk_lm, "PassiveAggressiveClassifier"):  # removed in scikit-learn 1.10
+
+    class PassiveAggressiveClassifier(_LinearClassifierBase):
+        sklearn_model_class = sk_lm.PassiveAggressiveClassifier
 
 
 class SGDClassifier(_LinearClassifierBase):
