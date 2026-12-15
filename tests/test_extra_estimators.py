@@ -271,7 +271,9 @@ def test_sklearn_api(data):
     m = cs.SVC(C=2.0, kernel="poly", degree=2)
     assert clone(m).get_params()["degree"] == 2
     assert "approx_tol" in cs.SVC().get_params()
-    assert len(cs.all_models()) == 168
+    # scikit-learn 1.10 removed the two PassiveAggressive models
+    removed = sum(not hasattr(cs, name) for name in ("PassiveAggressiveClassifier", "PassiveAggressiveRegressor"))
+    assert len(cs.all_models()) == 168 - removed
 
 
 def test_every_class_is_a_scikit_learn_estimator():
