@@ -36,11 +36,32 @@ jobs:
           python -m twine check --strict dist/*
 
   docker:
-    runs-on: ubuntu-24.04
+    # x86-64 installs OpenFHE from PyPI; ARM64 compiles it from source
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    name: docker (${{ matrix.arch }})
     steps:
       - uses: actions/checkout@v4
       - name: Build the image (its last step imports the three modules)
-        run: docker build -t ckksml .
+        run: docker build -t ckksml:test .
+      - name: Encrypted round trip in the image
+        run: |
+          docker run --rm ckksml:test python -c "
+          from sklearn.datasets import load_breast_cancer
+          from ckksml.sklearn import LogisticRegression
+          X, y = load_breast_cancer(return_X_y=True)
+          m = LogisticRegression(max_iter=5000).fit(X, y)
+          m.compile(X)
+          a = m.predict(X[:8], fhe='execute'); b = m.predict(X[:8])
+          print(a, b); assert (a == b).all()"
 
   tests:
     runs-on: ubuntu-24.04
@@ -48,24 +69,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        deps: [oldest, latest]
-    name: tests (${{ matrix.deps }} dependencies)
+        include:
+          - deps: oldest
+            python: "3.12"
+          - deps: latest
+            python: "3.12"
+          - deps: latest
+            python: "3.13"     # PyPI has openfhe for CPython 3.12 (1.6.1.0) and 3.13 (1.6.1.1)
+    name: tests (Python ${{ matrix.python }}, ${{ matrix.deps }} dependencies)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"     # the openfhe package on PyPI is built for CPython 3.12 only
+          python-version: ${{ matrix.python }}
       - name: Install
+        # openfhe comes in as a dependency of ckksml, as it does for users
         run: |
           constraints=""
           if [ "${{ matrix.deps }}" = "oldest" ]; then constraints="-c .github/constraints-oldest.txt"; fi
           python -m pip install --upgrade pip wheel "setuptools>=64" $constraints
-          # the PyPI version of openfhe carries the Ubuntu release it was built for
-          pip install "openfhe==1.6.1.0.24.4"
           pip install --extra-index-url https://download.pytorch.org/whl/cpu $constraints -e ".[xgboost,torch,test]"
-          # the openfhe wheel ships libgomp.so while its libraries load libgomp.so.1
-          lib="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/openfhe/lib"
-          if [ -e "$lib/libgomp.so" ] && [ ! -e "$lib/libgomp.so.1" ]; then ln -s libgomp.so "$lib/libgomp.so.1"; fi
           pip freeze
       - name: Tests
         # one process per file: the OpenFHE contexts of a whole session outgrow the runner's memory

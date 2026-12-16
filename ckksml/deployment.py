@@ -40,8 +40,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
-import openfhe as o
 
+from ._openfhe import openfhe as o
 from .ckks.backend import OpenFHEBackend
 from .common.utils import to_numpy_2d
 

@@ -1,6 +1,6 @@
 # Oldest library versions supported (Ubuntu 24.04, Python 3.12): the "oldest" job of the CI installs exactly these;
-# the "latest" job installs the newest releases. openfhe is installed separately: its PyPI version carries the
-# Ubuntu release it was built for (1.6.1.0.24.4 for 24.04).
+# the "latest" jobs install the newest releases. openfhe is the build PyPI has for the Python version
+# (1.6.1.0.24.4 for CPython 3.12, built on Ubuntu 24.04).
 numpy==1.26.4
 scikit-learn==1.5.0
 torch==2.3.1

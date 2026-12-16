@@ -1,5 +1,6 @@
 # On a tag v<version>: build the source and wheel distributions, check them, and publish a GitHub release with
-# the distributions and the notes of that version in CHANGELOG.md. Publishing to PyPI runs only when the
+# the distributions and the notes of that version in CHANGELOG.md. The Docker image is built on x86-64 and ARM64
+# runners and published as ghcr.io/<owner>/ckksml:<version> and :latest, one tag for both architectures. Publishing to PyPI runs only when the
 # repository variable PUBLISH_TO_PYPI is "true", with trusted publishing (configure the PyPI project to trust this
 # workflow and the "pypi" environment; no token is stored in the repository).
 name: release
@@ -68,3 +69,47 @@ jobs:
         with:
           name: dist
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  image:
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to the GitHub container registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build and push the image of this architecture
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="$image:${GITHUB_REF_NAME#v}-${{ matrix.arch }}"
+          docker build -t "$tag" .
+          docker push "$tag"
+
+  image-manifest:
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Log in to the GitHub container registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: One tag for both architectures
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          v="${GITHUB_REF_NAME#v}"
+          for t in "$v" latest; do
+            docker manifest create "$image:$t" "$image:$v-amd64" "$image:$v-arm64"
+            docker manifest push "$image:$t"
+          done
+          docker manifest inspect "$image:$v"

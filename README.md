@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.svg">
-    <img alt="ckksml" src="docs/images/banner-light.svg" width="640">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ckksml/ckksml/main/docs/images/banner-dark.svg">
+    <img alt="ckksml" src="https://raw.githubusercontent.com/ckksml/ckksml/main/docs/images/banner-light.svg" width="640">
   </picture>
 </p>
 
@@ -15,9 +15,9 @@
 
 <p align="center">
   <a href="https://github.com/ckksml/ckksml/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://github.com/ckksml/ckksml/actions/workflows/ci.yml/badge.svg?branch=main&event=push"></a>
-  <a href="https://github.com/ckksml/ckksml/releases"><img alt="Release" src="https://img.shields.io/github/v/release/ckksml/ckksml"></a>
-  <a href="#installation"><img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-blue"></a>
-  <a href="LICENSE"><img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-blue"></a>
+  <a href="https://pypi.org/project/ckksml/"><img alt="PyPI" src="https://img.shields.io/pypi/v/ckksml"></a>
+  <a href="#installation"><img alt="Python 3.12 | 3.13" src="https://img.shields.io/badge/python-3.12%20%7C%203.13-blue"></a>
+  <a href="https://github.com/ckksml/ckksml/blob/main/LICENSE"><img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-blue"></a>
 </p>
 
 Encrypted inference for scikit-learn, XGBoost and PyTorch models with the CKKS homomorphic encryption scheme.
@@ -58,36 +58,42 @@ and affine or polynomial transformers approximate nothing and accept inputs up t
 without clipping. Trees are not affected, since a value beyond the range takes the same branches as the end of
 the range.
 
-More in [`examples/`](examples): a client-server deployment and a model whose calibration range is computed
+More in [`examples/`](https://github.com/ckksml/ckksml/tree/main/examples): a client-server deployment and a model whose calibration range is computed
 with differential privacy.
 
 ## Installation
 
-The cryptography comes from the `openfhe` package, which PyPI provides for Linux x86-64 and CPython 3.12.
+On Linux x86-64 with Python 3.12 or 3.13:
 
 ```bash
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install "openfhe==1.6.1.0.24.4"     # the suffix is the Ubuntu release it was built for (24.04)
-pip install "ckksml @ git+https://github.com/ckksml/ckksml@v0.1.0"
-pip install "ckksml[xgboost,torch] @ git+https://github.com/ckksml/ckksml@v0.1.0"   # with XGBoost and PyTorch
+pip install ckksml
+pip install "ckksml[xgboost,torch]"     # with XGBoost and PyTorch
 ```
 
-If importing OpenFHE fails with `libgomp.so.1`, create the link once:
+pip also installs `openfhe`, the Python package of OpenFHE, which PyPI provides for Linux x86-64 only. On
+Ubuntu 22.04, use Python 3.12 and install its build first: `pip install "openfhe==1.6.1.0.22.4"`.
 
-```bash
-cd "$(python -c 'import openfhe, os; print(os.path.dirname(openfhe.__file__))')/lib" && ln -s libgomp.so libgomp.so.1
-```
+### Platforms
 
 | Platform | How |
 |---|---|
-| Linux x86-64 | `pip`, as above. Tested on Ubuntu 24.04. |
+| Linux x86-64 | `pip`, as above. Tested on Ubuntu 24.04 with Python 3.12 and 3.13. |
+| macOS, Apple silicon and Intel | the Docker image, native on both |
 | Windows 10 and 11 | inside WSL 2 with Ubuntu 24.04, as on Linux, or with the Docker image |
-| macOS | the Docker image. On Apple silicon it runs under x86-64 emulation, several times slower. |
+| Linux ARM64 | the Docker image |
+
+```bash
+docker run --rm -it -v "$PWD:/work" ghcr.io/ckksml/ckksml python my_script.py
+```
+
+The image holds ckksml with XGBoost and PyTorch, for x86-64 and ARM64. On ARM64, OpenFHE is compiled from
+source, since PyPI has no package for it. To build the image yourself, which on ARM64 takes a few minutes:
 
 ```bash
 docker build -t ckksml https://github.com/ckksml/ckksml.git#v0.1.0
-docker run --rm -it -v "$PWD:/work" ckksml python my_script.py
 ```
+
+On the other systems pip installs ckksml without OpenFHE, and `import ckksml` says what to use instead.
 
 Supported versions are numpy 1.26 or later, scikit-learn 1.5 or later, XGBoost 1.6.2 or later, PyTorch 2.3 or
 later and skorch 0.11 or later. The CI tests the oldest of these and the latest releases every week.
@@ -107,7 +113,7 @@ NMF, Isomap and the local outlier factor, are not supported.
 The argument `fhe_output` chooses how much of a model runs on encrypted data, for example the score, the
 probabilities or the label of a classifier. The default stops where the rest of the prediction is a function of
 values the client decrypts. The docstring of each module says what is encrypted for its models, and
-[`DESIGN.md`](DESIGN.md) explains how and why.
+[`DESIGN.md`](https://github.com/ckksml/ckksml/blob/main/DESIGN.md) explains how and why.
 
 ## Deployment
 
@@ -157,7 +163,7 @@ outweigh the computation.
   calibration data. `input_bounds` replaces them with bounds given in advance, quantiles
   (`ckksml.bounds.QuantileBounds`) or quantiles computed with differential privacy (`ckksml.bounds.DPBounds`).
 
-[`SECURITY.md`](SECURITY.md) gives the details and how to report a vulnerability.
+[`SECURITY.md`](https://github.com/ckksml/ckksml/blob/main/SECURITY.md) gives the details and how to report a vulnerability.
 
 ## Limitations
 
@@ -171,7 +177,7 @@ outweigh the computation.
 
 ## Contributing
 
-Development setup, checks and releases are in [`CONTRIBUTING.md`](CONTRIBUTING.md). Bugs and questions go to
+Development setup, checks and releases are in [`CONTRIBUTING.md`](https://github.com/ckksml/ckksml/blob/main/CONTRIBUTING.md). Bugs and questions go to
 the [issues](https://github.com/ckksml/ckksml/issues).
 
 ## Acknowledgements
@@ -183,14 +189,14 @@ another scheme, CKKS. It contains no code from Concrete ML, which Zama distribut
 
 ## Citation
 
-If you use ckksml in your work, please cite it with the metadata in [`CITATION.cff`](CITATION.cff), which GitHub
+If you use ckksml in your work, please cite it with the metadata in [`CITATION.cff`](https://github.com/ckksml/ckksml/blob/main/CITATION.cff), which GitHub
 also offers as "Cite this repository".
 
 ## Author
 
 <table>
   <tr>
-    <td><img src="docs/images/author.png" alt="Bryan Kano" width="104" height="104"></td>
+    <td><img src="https://raw.githubusercontent.com/ckksml/ckksml/main/docs/images/author.png" alt="Bryan Kano" width="104" height="104"></td>
     <td>
       <b>Bryan Kano</b><br>
       M.Sc. in Computer Science (Cryptography), University of São Paulo (USP)<br>
@@ -201,8 +207,8 @@ also offers as "Cite this repository".
   </tr>
 </table>
 
-<img src="docs/images/flag-br.svg" alt="Flag of Brazil" width="20" height="14"> &nbsp;A Brazilian open-source initiative.
+<img src="https://raw.githubusercontent.com/ckksml/ckksml/main/docs/images/flag-br.svg" alt="Flag of Brazil" width="20" height="14"> &nbsp;A Brazilian open-source initiative.
 
 ## License
 
-BSD 3-Clause, see [`LICENSE`](LICENSE).
+BSD 3-Clause, see [`LICENSE`](https://github.com/ckksml/ckksml/blob/main/LICENSE).

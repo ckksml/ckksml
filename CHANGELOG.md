@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (2026-12-15)
+## 0.1.0 (2026-12-16)
 
 First release.
 
@@ -38,8 +38,12 @@ First release.
   secret key on the client and run the server on serialized ciphertexts and evaluation keys only.
 
 ### Platforms
-- Linux x86-64 with Python 3.12 (the `openfhe` package on PyPI is built for CPython 3.12); Windows through WSL 2;
-  macOS and Windows through the Docker image (`Dockerfile`).
+- `pip install ckksml` on Linux x86-64 with Python 3.12 or 3.13 (PyPI has `openfhe` for these); Windows through
+  WSL 2. ckksml loads the OpenMP runtime that the `openfhe` package ships, so no link to `libgomp.so.1` is needed.
+- Docker image `ghcr.io/ckksml/ckksml` for x86-64 and ARM64, native on macOS with Apple silicon; on ARM64,
+  OpenFHE is compiled from source (`Dockerfile`).
+- pip takes `openfhe` from PyPI only on Linux x86-64, where its package works. Elsewhere `import ckksml` stops
+  with a message that names the platform and the way to run ckksml on it.
 - Dependencies: numpy >= 1.26, scikit-learn >= 1.5, XGBoost >= 1.6.2, PyTorch >= 2.3, skorch >= 0.11. Tested with
   these versions (`.github/constraints-oldest.txt`) and with the latest releases (numpy 2.5, scikit-learn 1.10,
   XGBoost 3.4, PyTorch 2.15, skorch 1.4 when this version was prepared).

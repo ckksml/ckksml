@@ -10,7 +10,7 @@ by the compiler:
 from dataclasses import asdict, dataclass, field
 from typing import Any, Union
 
-import openfhe as o
+from .._openfhe import openfhe as o
 
 SECURITY_LEVELS = {
     "128_classic": o.SecurityLevel.HEStd_128_classic,

@@ -14,8 +14,8 @@ from collections.abc import Iterable
 from functools import lru_cache
 
 import numpy as np
-import openfhe as o
 
+from .._openfhe import openfhe as o
 from .._threads import current_threads, set_num_threads
 from .approx import depth_table
 from .params import KEY_SWITCH_TECHNIQUES, SCALING_TECHNIQUES, SECRET_KEY_DISTS, SECURITY_LEVELS, CKKSParams

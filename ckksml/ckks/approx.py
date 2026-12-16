@@ -27,8 +27,9 @@ from dataclasses import dataclass, field
 from functools import cache
 
 import numpy as np
-import openfhe as o
 from numpy.polynomial import chebyshev as npcheb
+
+from .._openfhe import openfhe as o
 
 # largest Chebyshev degree for each Paterson-Stockmeyer depth (OpenFHE FUNCTION_EVALUATION.md)
 DEPTH_OPTIMAL_DEGREES = (5, 13, 27, 59, 119, 247, 495, 1007, 2031)

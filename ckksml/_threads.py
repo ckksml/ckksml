@@ -40,7 +40,7 @@ def current_threads() -> int:
 def _gomp():
     global _LIB
     if _LIB is None:
-        import openfhe
+        from ._openfhe import openfhe
 
         for name in ("libgomp.so.1", "libgomp.so"):
             try:

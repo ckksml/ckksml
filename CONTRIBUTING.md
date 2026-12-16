@@ -2,17 +2,13 @@
 
 ## Development environment
 
-ckksml runs on Linux x86-64 with Python 3.12, the only Python version for which the `openfhe` package is
+ckksml runs on Linux x86-64 with Python 3.12 or 3.13, the platforms for which the `openfhe` package is
 published. On Windows use WSL 2; on macOS use the Docker image (see `README.md`).
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install "openfhe==1.6.1.0.24.4"          # the suffix is the Ubuntu release the package was built for
 pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[xgboost,torch,dev]"
 ```
-
-If importing OpenFHE fails with `libgomp.so.1`, create the link once:
-`cd "$(python -c 'import openfhe, os; print(os.path.dirname(openfhe.__file__))')/lib" && ln -s libgomp.so libgomp.so.1`.
 
 ## Checks
 

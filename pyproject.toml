@@ -7,7 +7,7 @@ name = "ckksml"
 dynamic = ["version"]   # ckksml/version.py
 description = "Encrypted inference for scikit-learn, XGBoost and PyTorch models with the CKKS homomorphic encryption scheme (OpenFHE)."
 readme = "README.md"
-requires-python = ">=3.12"   # the openfhe package on PyPI is built for CPython 3.12
+requires-python = ">=3.12,<3.14"   # the openfhe package on PyPI is built for CPython 3.12 and 3.13
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
 authors = [{ name = "Bryan Kano Ferreira" }, { name = "Routo Terada" }]
@@ -18,13 +18,19 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Operating System :: POSIX :: Linux",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Security :: Cryptography",
 ]
 # lower bounds: the oldest versions tested (.github/constraints-oldest.txt); no upper bounds, the latest
-# releases are tested every week (.github/workflows/ci.yml)
-dependencies = ["numpy>=1.26", "scikit-learn>=1.5", "openfhe>=1.6"]
+# releases are tested every week (.github/workflows/ci.yml). PyPI has openfhe for Linux x86-64 only, although its
+# wheels are tagged for any platform; elsewhere OpenFHE is built from source (Dockerfile).
+dependencies = [
+    "numpy>=1.26",
+    "scikit-learn>=1.5",
+    "openfhe>=1.6; sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
 
 [project.optional-dependencies]
 xgboost = ["xgboost>=1.6.2"]
