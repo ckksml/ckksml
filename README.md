@@ -38,7 +38,7 @@ samples at about the cost of one. ckksml is built around that property.
 ```python
 from ckksml.sklearn import LogisticRegression      # instead of sklearn.linear_model
 
-model = LogisticRegression(C=1.0)
+model = LogisticRegression()
 model.fit(X_train, y_train)                         # training in the clear
 model.compile(X_train)                              # calibration and CKKS parameters
 

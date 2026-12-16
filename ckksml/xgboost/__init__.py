@@ -52,20 +52,25 @@ class XGBRegressor(CKKSRegressorMixin, _TreeBase):
         return extract_xgboost(self.sklearn_model, "regression", X)
 
 
-class XGBRFClassifier(XGBClassifier):
-    """XGBoost random forest classifier (``n_estimators`` parallel trees in one round)."""
+# XGBoost 3.4 deprecated its random forest classes: they are available while the installed XGBoost has them
+if hasattr(xgboost, "XGBRFClassifier"):
 
-    sklearn_model_class = xgboost.XGBRFClassifier
-    _signature_sources = (xgboost.XGBRFClassifier, xgboost.XGBClassifier, xgboost.XGBModel)
-    _extra_params = XGB_RF_EXTRA
+    class XGBRFClassifier(XGBClassifier):
+        """XGBoost random forest classifier (``n_estimators`` parallel trees in one round)."""
+
+        sklearn_model_class = xgboost.XGBRFClassifier
+        _signature_sources = (xgboost.XGBRFClassifier, xgboost.XGBClassifier, xgboost.XGBModel)
+        _extra_params = XGB_RF_EXTRA
 
 
-class XGBRFRegressor(XGBRegressor):
-    """XGBoost random forest regressor (``n_estimators`` parallel trees in one round)."""
+if hasattr(xgboost, "XGBRFRegressor"):
 
-    sklearn_model_class = xgboost.XGBRFRegressor
-    _signature_sources = (xgboost.XGBRFRegressor, xgboost.XGBRegressor, xgboost.XGBModel)
-    _extra_params = XGB_RF_EXTRA
+    class XGBRFRegressor(XGBRegressor):
+        """XGBoost random forest regressor (``n_estimators`` parallel trees in one round)."""
+
+        sklearn_model_class = xgboost.XGBRFRegressor
+        _signature_sources = (xgboost.XGBRFRegressor, xgboost.XGBRegressor, xgboost.XGBModel)
+        _extra_params = XGB_RF_EXTRA
 
 
 class XGBRanker(_TreeBase):
@@ -84,4 +89,5 @@ class XGBRanker(_TreeBase):
         return extract_xgboost(self.sklearn_model, "regression", X)
 
 
-__all__ = ["XGBClassifier", "XGBRFClassifier", "XGBRFRegressor", "XGBRanker", "XGBRegressor"]
+__all__ = [name for name in ("XGBClassifier", "XGBRFClassifier", "XGBRFRegressor", "XGBRanker", "XGBRegressor")
+           if name in globals()]

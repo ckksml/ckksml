@@ -165,7 +165,7 @@ class _NeuralNetBase(BaseCKKSEstimator):
                     loss = criterion(module(xt[idx]), target[idx])
                     loss.backward()
                     opt.step()
-                    total += float(loss) * len(idx)
+                    total += float(loss.detach()) * len(idx)
                 if self.verbose:
                     print(f"epoch {epoch + 1}/{self.max_epochs} loss={total / n:.4f}")
             self.train_time_ = time.perf_counter() - t0
