@@ -15,7 +15,7 @@ jobs:
   lint:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -25,7 +25,7 @@ jobs:
   package:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -49,7 +49,7 @@ jobs:
     timeout-minutes: 120
     name: docker (${{ matrix.arch }})
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the image (its last step imports the three modules)
         run: docker build -t ckksml:test .
       - name: Encrypted round trip in the image
@@ -78,7 +78,7 @@ jobs:
             python: "3.13"     # PyPI has openfhe for CPython 3.12 (1.6.1.0) and 3.13 (1.6.1.1)
     name: tests (Python ${{ matrix.python }}, ${{ matrix.deps }} dependencies)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
