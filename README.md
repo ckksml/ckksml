@@ -83,25 +83,37 @@ deployment and a model whose calibration range is computed with differential pri
 
 ## Installation
 
-On Linux x86-64 with Python 3.12 or 3.13:
+On Linux x86-64 with Python 3.12 or 3.13, in a virtual environment:
 
 ```bash
+python3 -m venv .venv && source .venv/bin/activate    # on Ubuntu, first: sudo apt install python3-venv
 pip install ckksml
-pip install "ckksml[xgboost,torch]"     # with XGBoost and PyTorch
+pip install "ckksml[xgboost,torch]"                   # with XGBoost and PyTorch
 ```
-
-pip also installs `openfhe`, the Python package of OpenFHE, which PyPI provides for Linux x86-64 only. In
-Google Colab, `!pip install ckksml` is enough. On Ubuntu 22.04, use Python 3.12 and install its build first:
-`pip install "openfhe==1.6.1.0.22.4"`.
 
 ### Platforms
 
-| Platform | How |
+| System | Install |
 |---|---|
-| Linux x86-64 | `pip`, as above. Tested on Ubuntu 24.04 with Python 3.12 and 3.13. |
-| macOS, Apple silicon and Intel | the Docker image, native on both |
-| Windows 10 and 11 | inside WSL 2 with Ubuntu 24.04, as on Linux, or with the Docker image |
-| Linux ARM64 | the Docker image |
+| Linux x86-64, Ubuntu 24.04 or later, Python 3.12 or 3.13 | `pip install ckksml` |
+| Ubuntu 22.04, Python 3.12 | `pip install "openfhe==1.6.1.0.22.4" ckksml` |
+| Google Colab | `!pip install --upgrade ckksml sklearn-compat` |
+| Windows 10 and 11 | in WSL 2: `wsl --install -d Ubuntu-24.04` in PowerShell, then as on Ubuntu 24.04 |
+| macOS (Apple silicon and Intel), Linux ARM64, Python 3.14, Ubuntu 22.04 with Python 3.13 | the Docker image, below |
+
+pip installs ckksml together with `openfhe`, the Python package of OpenFHE. PyPI has it for Linux x86-64 only,
+in three builds: for Python 3.12 and for Python 3.13 on Ubuntu 24.04, and for Python 3.12 on Ubuntu 22.04. The
+three are labelled as installable anywhere, so pip cannot pick the Ubuntu 22.04 build by itself: name it in the
+command, as in the table. On a system with no build, pip installs ckksml without OpenFHE, and `import ckksml`
+says what to use instead.
+
+Google Colab runs Python 3.13 on a system where the Ubuntu 24.04 build works. It comes with `sklearn-compat`, a
+helper of `imbalanced-learn` whose preinstalled version refuses the latest scikit-learn; upgrading it in the same
+command avoids the conflict. The session does not need a restart.
+
+The CI tests Ubuntu 24.04 with Python 3.12 and 3.13. The Colab command is the one of the Colab notebook.
+
+### Docker
 
 ```bash
 docker run --rm -it -v "$PWD:/work" ghcr.io/ckksml/ckksml python my_script.py
@@ -114,7 +126,7 @@ source, since PyPI has no package for it. To build the image yourself, which on 
 docker build -t ckksml https://github.com/ckksml/ckksml.git
 ```
 
-On the other systems pip installs ckksml without OpenFHE, and `import ckksml` says what to use instead.
+### Versions
 
 Supported versions are numpy 2.3 or later, scikit-learn 1.7 or later, XGBoost 3.0 or later, PyTorch 2.6 or later
 and skorch 1.1 or later: the releases of the last two years, as in
