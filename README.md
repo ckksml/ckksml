@@ -97,7 +97,6 @@ pip install "ckksml[xgboost,torch]"                   # with XGBoost and PyTorch
 |---|---|
 | Linux x86-64, Ubuntu 24.04 or later, Python 3.12 or 3.13 | `pip install ckksml` |
 | Ubuntu 22.04, Python 3.12 | `pip install "openfhe==1.6.1.0.22.4" ckksml` |
-| Google Colab | `!pip install --upgrade ckksml sklearn-compat` |
 | Windows 10 and 11 | in WSL 2: `wsl --install -d Ubuntu-24.04` in PowerShell, then as on Ubuntu 24.04 |
 | macOS (Apple silicon and Intel), Linux ARM64, Python 3.14, Ubuntu 22.04 with Python 3.13 | the Docker image, below |
 
@@ -107,11 +106,20 @@ three are labelled as installable anywhere, so pip cannot pick the Ubuntu 22.04 
 command, as in the table. On a system with no build, pip installs ckksml without OpenFHE, and `import ckksml`
 says what to use instead.
 
-Google Colab runs Python 3.13 on a system where the Ubuntu 24.04 build works. It comes with `sklearn-compat`, a
-helper of `imbalanced-learn` whose preinstalled version refuses the latest scikit-learn; upgrading it in the same
-command avoids the conflict. The session does not need a restart.
+The CI tests Ubuntu 24.04 with Python 3.12 and 3.13.
 
-The CI tests Ubuntu 24.04 with Python 3.12 and 3.13. The Colab command is the one of the Colab notebook.
+### Google Colab
+
+In a Colab notebook:
+
+```python
+!pip install --upgrade ckksml sklearn-compat
+```
+
+Colab runs Python 3.13 on a system where the Ubuntu 24.04 build works. It comes with `sklearn-compat`, a helper
+of `imbalanced-learn` whose preinstalled version refuses the latest scikit-learn; upgrading it in the same command
+avoids the conflict. The session does not need a restart. The [Colab notebook](examples/colab_quickstart.ipynb)
+uses this command.
 
 ### Docker
 
