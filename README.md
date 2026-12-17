@@ -90,7 +90,7 @@ The image holds ckksml with XGBoost and PyTorch, for x86-64 and ARM64. On ARM64,
 source, since PyPI has no package for it. To build the image yourself, which on ARM64 takes a few minutes:
 
 ```bash
-docker build -t ckksml https://github.com/ckksml/ckksml.git#v0.1.0
+docker build -t ckksml https://github.com/ckksml/ckksml.git
 ```
 
 On the other systems pip installs ckksml without OpenFHE, and `import ckksml` says what to use instead.
