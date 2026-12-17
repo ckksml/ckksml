@@ -44,10 +44,11 @@ First release.
   OpenFHE is compiled from source (`Dockerfile`).
 - pip takes `openfhe` from PyPI only on Linux x86-64, where its package works. Elsewhere `import ckksml` stops
   with a message that names the platform and the way to run ckksml on it.
-- Dependencies: numpy >= 1.26, scikit-learn >= 1.5, XGBoost >= 1.6.2, PyTorch >= 2.3, skorch >= 0.11. Tested with
-  these versions (`.github/constraints-oldest.txt`) and with the latest releases (numpy 2.5, scikit-learn 1.10,
-  XGBoost 3.4, PyTorch 2.15, skorch 1.4 when this version was prepared).
-- `NearestCentroid` follows scikit-learn's own rules on each version: from scikit-learn 1.6, `predict_proba` (the
-  softmax of the discriminant with within-class deviations and priors) is exact, and `predict` uses the nearest
-  centroid with uniform priors and the discriminant otherwise. The multiclass `decision_function` of scikit-learn
-  >= 1.6 adds a quadratic term common to every class; it is refused in FHE rather than approximated.
+- Dependencies: numpy >= 2.3, scikit-learn >= 1.7, XGBoost >= 3.0, PyTorch >= 2.6, skorch >= 1.1, the minor
+  releases of the last two years (SPEC 0). Tested with these versions (`.github/constraints-oldest.txt`) and with
+  the latest releases (numpy 2.5, scikit-learn 1.10, XGBoost 3.4, PyTorch 2.16, skorch 1.4 when this version was
+  prepared).
+- `NearestCentroid` follows scikit-learn's rules: `predict_proba` (the softmax of the discriminant with
+  within-class deviations and priors) is exact, and `predict` uses the nearest centroid with uniform priors and the
+  discriminant otherwise. The multiclass `decision_function` adds a quadratic term common to every class; it is
+  refused in FHE rather than approximated.

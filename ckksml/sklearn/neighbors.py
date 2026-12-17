@@ -258,7 +258,7 @@ class KNeighborsClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
 
 
 class _CentroidPost:
-    """scikit-learn >= 1.6. The server returns two blocks of class scores: [nearest-centroid scores | discriminant
+    """The server returns two blocks of class scores: [nearest-centroid scores | discriminant
     scores]. ``predict`` uses the first block when the priors are uniform (scikit-learn then takes the nearest
     centroid) and the second otherwise; ``predict_proba`` is the softmax of the discriminant scores."""
 
@@ -284,11 +284,11 @@ class NearestCentroid(_LinearClassifierBase):
     """Nearest centroid classifier (euclidean metric).
 
     argmin_k ||x - c_k||^2 = argmax_k (2 c_k.x - ||c_k||^2), since ||x||^2 is common to every class: the class
-    scores are linear forms, computed exactly by the linear program. scikit-learn >= 1.6 adds predict_proba,
-    the softmax of the discriminant -||(x - c_k) / s||^2 + 2 log p_k (s: within-class standard deviations, p:
-    priors); without the term -||x / s||^2, common to every class, it is also linear. The default output then
-    holds both sets of scores, and the client uses each where scikit-learn does. ``fhe_output='label'`` takes
-    the argmax in FHE, ``'proba'`` the softmax of the discriminant.
+    scores are linear forms, computed exactly by the linear program. scikit-learn's predict_proba is the softmax
+    of the discriminant -||(x - c_k) / s||^2 + 2 log p_k (s: within-class standard deviations, p: priors);
+    without the term -||x / s||^2, common to every class, it is also linear. The default output then holds both
+    sets of scores, and the client uses each where scikit-learn does. ``fhe_output='label'`` takes the argmax in
+    FHE, ``'proba'`` the softmax of the discriminant.
     """
 
     sklearn_model_class = sk_nb.NearestCentroid
@@ -298,10 +298,6 @@ class NearestCentroid(_LinearClassifierBase):
         sk = self.sklearn_model
         if sk.metric not in ("euclidean",):
             raise ValueError("Only metric='euclidean' is supported in FHE")
-        if not hasattr(sk, "within_class_std_dev_"):                  # scikit-learn < 1.6: no probabilities
-            if self.fhe_output == "proba":
-                raise ValueError("NearestCentroid has no predict_proba; use fhe_output='score' or 'label'")
-            return super()._make_program(X)
         k = len(sk.classes_)
         uniform = bool(np.isclose(sk.class_prior_, 1.0 / k).all())
         Wr, br = self._linear_params()

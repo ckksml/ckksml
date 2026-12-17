@@ -34,6 +34,7 @@ from sklearn import decomposition as sk_dec
 from sklearn import discriminant_analysis as sk_da
 from sklearn import feature_extraction as sk_fe
 from sklearn import feature_selection as sk_fs
+from sklearn import impute as sk_imp
 from sklearn import kernel_approximation as sk_ka
 from sklearn import neighbors as sk_nb
 from sklearn import neural_network as sk_nn
@@ -83,12 +84,7 @@ def _tf(t, Z):
 CLIENT_SIDE = (sk_pre.OneHotEncoder, sk_pre.OrdinalEncoder, sk_pre.TargetEncoder, sk_pre.FunctionTransformer,
                sk_fe.DictVectorizer, sk_fe.FeatureHasher, sk_fe.text.HashingVectorizer,
                sk_fe.image.PatchExtractor)
-try:
-    from sklearn import impute as sk_imp
-
-    CLIENT_SIDE = CLIENT_SIDE + (sk_imp.SimpleImputer, sk_imp.KNNImputer, sk_imp.MissingIndicator)
-except ImportError:  # pragma: no cover
-    pass
+CLIENT_SIDE = CLIENT_SIDE + (sk_imp.SimpleImputer, sk_imp.KNNImputer, sk_imp.MissingIndicator)
 
 
 def _is_passthrough(t) -> bool:

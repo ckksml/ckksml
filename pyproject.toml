@@ -23,18 +23,18 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Security :: Cryptography",
 ]
-# lower bounds: the oldest versions tested (.github/constraints-oldest.txt); no upper bounds, the latest
-# releases are tested every week (.github/workflows/ci.yml). PyPI has openfhe for Linux x86-64 only, although its
+# lower bounds: the minor releases of the last two years (SPEC 0), tested in .github/constraints-oldest.txt;
+# no upper bounds, the latest releases are tested every week (.github/workflows/ci.yml). PyPI has openfhe for Linux x86-64 only, although its
 # wheels are tagged for any platform; elsewhere OpenFHE is built from source (Dockerfile).
 dependencies = [
-    "numpy>=1.26",
-    "scikit-learn>=1.5",
+    "numpy>=2.3",
+    "scikit-learn>=1.7",
     "openfhe>=1.6; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
 
 [project.optional-dependencies]
-xgboost = ["xgboost>=1.6.2"]
-torch = ["torch>=2.3", "skorch>=0.11"]
+xgboost = ["xgboost>=3.0"]
+torch = ["torch>=2.6", "skorch>=1.1"]
 test = ["pytest"]
 dev = ["pytest", "ruff", "build", "twine"]
 

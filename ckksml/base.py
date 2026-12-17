@@ -122,16 +122,10 @@ class CKKSCircuit:
 
 
 def _requires_fit(est) -> bool:
-    """The estimator tag ``requires_fit``: ``sklearn.utils.get_tags`` (scikit-learn >= 1.6), else the dict of
-    ``_get_tags`` (earlier versions)."""
-    try:
-        from sklearn.utils import get_tags
-    except ImportError:
-        get_tags = None
-    if get_tags is not None:
-        return bool(get_tags(est).requires_fit)
-    tags = est._get_tags() if hasattr(est, "_get_tags") else {}
-    return bool(tags.get("requires_fit", True))
+    """The estimator tag ``requires_fit``."""
+    from sklearn.utils import get_tags
+
+    return bool(get_tags(est).requires_fit)
 
 
 class BaseCKKSEstimator(BaseEstimator):

@@ -188,7 +188,7 @@ The split between client and server follows six rules, applied to every class:
   `PostProgram` replaces only the clear post-processing, so deployment works unchanged.
 * **ClassifierChain**: each link's label is an input of the next ones; labels are computed in FHE with
   composite signs, the range of each link's decision value is bounded over the box and y in [0, 1].
-* **AdaBoost**: SAMME and SAMME.R add a constant vector per leaf (exact tree program); the regressor's
+* **AdaBoost**: SAMME adds a constant vector per leaf (exact tree program); the regressor's
   weighted median is taken by the client from the per-tree outputs. **Bagging** of trees maps each tree's
   feature subset back to the input.
 * **Radius neighbours**: [||x - s||^2 <= r^2] = step((r^2 - u) / R) on the exact squared distance u,

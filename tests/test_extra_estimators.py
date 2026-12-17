@@ -102,8 +102,8 @@ def test_linear_classifiers_exact(cls, kw, kind, data):
         np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model.predict_proba(Xte),
                                    rtol=1e-6, atol=1e-9)
     if hasattr(m.sklearn_model, "decision_function"):
-        if cls is cs.NearestCentroid and hasattr(m.sklearn_model, "within_class_std_dev_") and                 len(m.sklearn_model.classes_) > 2:
-            # scikit-learn >= 1.6 adds -||x / s||^2 to every class score: refused in FHE, not approximated
+        if cls is cs.NearestCentroid and len(m.sklearn_model.classes_) > 2:
+            # scikit-learn adds -||x / s||^2 to every class score: refused in FHE, not approximated
             with pytest.raises(ValueError, match="decision_function"):
                 m.decision_function(Xte, fhe="simulate")
             return
@@ -112,11 +112,7 @@ def test_linear_classifiers_exact(cls, kw, kind, data):
 
 
 def test_nearest_centroid_priors_and_binary(data):
-    """scikit-learn >= 1.6: non-uniform priors change predict, and the binary decision_function is exact."""
-    from sklearn.neighbors import NearestCentroid as SkNC
-
-    if not hasattr(SkNC().fit([[0.0], [1.0]], [0, 1]), "within_class_std_dev_"):
-        pytest.skip("scikit-learn < 1.6: NearestCentroid has no priors")
+    """Non-uniform priors change predict, and the binary decision_function is exact."""
     Xtr, Xte, ytr, _ = data["multiclass"]
     m, _ = _fit_compile(cs.NearestCentroid, {"priors": [0.6, 0.3, 0.1]}, data["multiclass"])
     assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte))

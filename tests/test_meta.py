@@ -109,13 +109,11 @@ def test_meta_execute_and_deploy(multiclass_data, tmp_path):
 
 
 # ---------------------------------------------------------------------------------- tree meta-estimators
-import sklearn  # noqa: E402
 from sklearn.ensemble import AdaBoostClassifier  # noqa: E402
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor  # noqa: E402
 
-#: AdaBoostClassifier's algorithm parameter: SAMME.R was removed in scikit-learn 1.6, the parameter in 1.8
+#: AdaBoostClassifier's algorithm parameter, removed in scikit-learn 1.8
 _ADA_PARAM = "algorithm" in AdaBoostClassifier().get_params()
-_SAMME_R = tuple(int(v) for v in sklearn.__version__.split(".")[:2]) < (1, 6)
 
 
 def _ada(algorithm, **kw):
@@ -128,7 +126,6 @@ TREE_META = [
     (cs.BaggingRegressor, {"estimator": DecisionTreeRegressor(max_depth=3), "random_state": 0, "max_features": 0.6},
      "reg"),
     (cs.AdaBoostClassifier, _ada("SAMME", n_estimators=20, random_state=0), "binary"),
-    *([(cs.AdaBoostClassifier, _ada("SAMME.R", n_estimators=15, random_state=0), "multiclass")] if _SAMME_R else []),
     (cs.AdaBoostClassifier, _ada("SAMME", n_estimators=15, random_state=0), "multiclass"),
     (cs.AdaBoostRegressor, {"n_estimators": 15, "random_state": 0}, "reg"),
 ]

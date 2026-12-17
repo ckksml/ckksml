@@ -95,14 +95,16 @@ docker build -t ckksml https://github.com/ckksml/ckksml.git#v0.1.0
 
 On the other systems pip installs ckksml without OpenFHE, and `import ckksml` says what to use instead.
 
-Supported versions are numpy 1.26 or later, scikit-learn 1.5 or later, XGBoost 1.6.2 or later, PyTorch 2.3 or
-later and skorch 0.11 or later. The CI tests the oldest of these and the latest releases every week.
+Supported versions are numpy 2.3 or later, scikit-learn 1.7 or later, XGBoost 3.0 or later, PyTorch 2.6 or later
+and skorch 1.1 or later: the releases of the last two years, as in
+[SPEC 0](https://scientific-python.org/specs/spec-0000/). The CI tests the oldest of these and the latest releases
+every week.
 
 ## Supported models
 
 | Library | Module | Classes | Extra |
 |---|---|---|---|
-| scikit-learn | `ckksml.sklearn` | 161: every classifier and regressor of scikit-learn 1.5, the clustering, outlier, density and transformer estimators that predict or transform new data, and pipelines (159 with scikit-learn 1.10, which removed the two PassiveAggressive models) | none |
+| scikit-learn | `ckksml.sklearn` | 161: every classifier and regressor of scikit-learn 1.7, the clustering, outlier, density and transformer estimators that predict or transform new data, and pipelines (159 with scikit-learn 1.10, which removed the two PassiveAggressive models) | none |
 | XGBoost | `ckksml.xgboost` | `XGBClassifier`, `XGBRegressor`, `XGBRFClassifier`, `XGBRFRegressor`, `XGBRanker` | `ckksml[xgboost]` |
 | PyTorch | `ckksml.torch` | `NeuralNetClassifier`, `NeuralNetRegressor` with the skorch interface, trained in `fit` or wrapped from a fitted skorch net, and the activations `Square` and `Poly2` | `ckksml[torch]` |
 

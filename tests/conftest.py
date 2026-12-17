@@ -15,15 +15,8 @@ from ckksml import CKKSParams
 FAST = CKKSParams.insecure_test(ring_dim=1 << 12).to_dict()
 
 
-def _chain_base() -> str:
-    from sklearn.linear_model import Ridge
-    from sklearn.multioutput import RegressorChain
-
-    return "estimator" if "estimator" in RegressorChain(Ridge()).get_params() else "base_estimator"
-
-
-#: base model parameter of ClassifierChain / RegressorChain (base_estimator before scikit-learn 1.7)
-CHAIN_BASE = _chain_base()
+#: base model parameter of ClassifierChain / RegressorChain
+CHAIN_BASE = "estimator"
 
 
 def _split(X, y, stratify=True, scale=True):

@@ -12,7 +12,7 @@ on every quantized input), so the predictions are those of the model on the quan
   regression; log loss for classification).
 * BaggingClassifier / Regressor of trees: average of tree probabilities / predictions, each tree on
   its own feature subset. BaggingRegressor of linear models: one averaged linear form (exact).
-* AdaBoostClassifier (SAMME, SAMME.R): a constant vector per leaf, summed exactly; the client applies
+* AdaBoostClassifier (SAMME): a constant vector per leaf, summed exactly; the client applies
   scikit-learn's softmax for probabilities. AdaBoostRegressor: per-tree predictions are encrypted and
   the client takes the weighted median.
 

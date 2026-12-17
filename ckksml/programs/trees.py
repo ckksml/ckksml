@@ -281,7 +281,7 @@ def extract_bagging(model, task: str) -> EnsembleSpec:
 
 def extract_adaboost(model, task: str) -> EnsembleSpec:
     """AdaBoost. Classifier: every tree adds a constant vector per leaf (SAMME: +w for the leaf's class,
-    -w / (K - 1) for the others; SAMME.R: (K - 1)(log p - mean log p)), divided by the sum of the
+    -w / (K - 1) for the others), divided by the sum of the
     estimator weights -> exact tree program. Regressor: one output per tree, the weighted median is
     taken by the client."""
     ests = model.estimators_
@@ -296,8 +296,6 @@ def extract_adaboost(model, task: str) -> EnsembleSpec:
     classes = np.asarray(model.classes_)
     K = len(classes)
     wsum = float(np.sum(model.estimator_weights_))
-    eps = np.finfo(np.float64).eps
-    algorithm = getattr(model, "algorithm", "SAMME")
     trees = []
     for est, w in zip(ests, model.estimator_weights_):
         idx = np.searchsorted(classes, est.classes_)
@@ -305,9 +303,6 @@ def extract_adaboost(model, task: str) -> EnsembleSpec:
         def fn(v, idx=idx, w=w):
             p = np.zeros(K)
             p[idx] = _proba_value(v)
-            if algorithm == "SAMME.R":
-                lp = np.log(np.clip(p, eps, None))
-                return (K - 1) * (lp - lp.mean()) / wsum
             out = np.full(K, -w / (K - 1))
             out[int(np.argmax(p))] = w
             return out / wsum
