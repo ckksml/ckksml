@@ -35,10 +35,18 @@ def test_positional_parameters_as_in_sklearn():
         cs.StandardScaler(False)     # keyword-only in scikit-learn too
 
 
-def test_every_class_has_a_docstring():
+def test_every_class_and_method_has_a_docstring():
+    import inspect
+
     from ckksml.base import all_models
-    missing = [cls.__name__ for cls in all_models() if not (cls.__doc__ or "").strip()]
+    missing = [cls.__name__ for cls in all_models() if "Documentation: https://ckksml.org" not in (cls.__doc__ or "")]
     assert not missing
+    methods = ("fit", "compile", "keygen", "predict", "predict_proba", "decision_function", "transform",
+               "score_samples")
+    missing = [f"{cls.__name__}.{name}" for cls in all_models() for name in methods
+               if hasattr(cls, name) and not inspect.getdoc(getattr(cls, name))]
+    assert not missing
+    assert "fhe :" in inspect.getdoc(cs.LogisticRegression.predict)
 
 
 def test_fitted_state_for_sklearn(data):
@@ -193,6 +201,8 @@ def test_feature_names_as_in_sklearn(data):
         model.predict(X[:2])
     with pytest.raises(ValueError, match="feature names should match"):
         model.predict(df[df.columns[::-1]][:2])
+    for cls in (cs.StandardScaler, cs.PCA, cs.KMeans):     # transformers inherit fit from a mixin
+        assert list(cls(ckks_params=FAST).fit(df).feature_names_in_) == list(df.columns)
     plain = cs.LogisticRegression(ckks_params=FAST).fit(X, y)
     assert not hasattr(plain, "feature_names_in_")
     with pytest.warns(UserWarning, match="fitted without feature names"):

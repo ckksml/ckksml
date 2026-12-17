@@ -32,6 +32,8 @@ First release.
   fhe="execute")` works; the circuit is `fhe_circuit_`. An encrypted prediction before `compile` raises
   `ckksml.NotCompiledError`, a subclass of scikit-learn's `NotFittedError`, and `compile` warns when it
   calibrates the input range on fewer than ten samples.
+- `help()` documents every class and prediction method: the parameters added to scikit-learn's, a usage
+  example that fits the class, the meaning of `fhe`, and a link to the class's page on ckksml.org.
 - Inputs follow scikit-learn's rules: 1D arrays (except for `IsotonicRegression`), sparse matrices and
   complex values are refused with scikit-learn's messages, and an unfitted model raises `NotFittedError`.
 - Compiled estimators can be pickled (pickle, joblib); the OpenFHE context is rebuilt, with new keys, at the

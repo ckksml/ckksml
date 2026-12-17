@@ -21,6 +21,7 @@ encrypted forward pass and the clear post-processing.
 import copy
 import functools
 import inspect
+import textwrap
 import time
 import warnings
 from typing import Any
@@ -50,6 +51,26 @@ COMMON_EXTRA_PARAMS: dict[str, Any] = {
     "input_bounds": None,
     "packing": "auto",          # "auto" | "feature" | "sample" (models that support both)
 }
+
+
+def _usage_example(cls, sig) -> str:
+    """The four lines of the class docstring that show fit, compile and an encrypted prediction."""
+    supervised = issubclass(cls, (ClassifierMixin, RegressorMixin))
+    required = [p.name for p in sig.parameters.values()
+                if p.name != "self" and p.default is inspect.Parameter.empty
+                and p.kind is not inspect.Parameter.VAR_KEYWORD]
+    if cls.__name__ == "Pipeline":
+        make, supervised = 'Pipeline([("scale", StandardScaler()), ("model", LogisticRegression())])', True
+    else:
+        make = f"{cls.__name__}({', '.join(f'{r}=...' for r in required)})"
+    method = "predict" if supervised or not hasattr(cls, "transform") else "transform"
+    lines = [(f"model = {make}", ""),
+             ("model.fit(X_train, y_train)" if supervised else "model.fit(X_train)",
+              "in the clear, as in scikit-learn"),
+             ("model.compile(X_train)", "input range and CKKS parameters"),
+             (f'model.{method}(X_new, fhe="execute")', "encrypt, compute on ciphertexts, decrypt")]
+    width = max(len(code) for code, note in lines if note)
+    return "\n".join(f"    {code:<{width}}  # {note}" if note else f"    {code}" for code, note in lines)
 
 
 def _install_init(cls):
@@ -97,14 +118,15 @@ def _install_init(cls):
     __init__.__doc__ = (f"{cls.__name__}: all parameters of {sk_module}.{sk_cls.__name__}"
                         f" plus CKKS parameters {ckks_params}.")
     cls.__init__ = __init__
-    if not cls.__dict__.get("__doc__"):
-        cls.__doc__ = (
-            f"{sk_cls.__name__} of ``{sk_module}`` with encrypted inference.\n\n"
-            f"Same parameters, ``fit`` and clear predictions as ``{sk_module}.{sk_cls.__name__}``, plus\n"
-            f"the CKKS parameters {', '.join(ckks_params)}. ``compile(X)`` chooses the CKKS parameters\n"
-            f"from calibration data; ``predict(X, fhe=\"execute\")`` then runs on encrypted data and\n"
-            f"``fhe=\"simulate\"`` runs the same program in the clear.\n\n"
-            f"Documentation: https://ckksml.org/models/{cls.__name__}.html\n")
+    extra = textwrap.fill(f"Same parameters, ``fit`` and clear predictions as ``{sk_module}.{sk_cls.__name__}``, "
+                          f"plus the CKKS parameters {', '.join(ckks_params)}, whose defaults suit most uses.",
+                          width=100)
+    usage = (f"{extra}\n\nUsage::\n\n{_usage_example(cls, sig)}\n\n"
+             f"``fhe=\"simulate\"`` runs the same computation without encryption, to check it quickly.\n\n"
+             f"Documentation: https://ckksml.org/models/{cls.__name__}.html\n")
+    own = cls.__dict__.get("__doc__")
+    cls.__doc__ = (f"{own.rstrip()}\n\n" if own else
+                   f"{sk_cls.__name__} of ``{sk_module}`` with encrypted inference.\n\n") + usage
 
 
 def _signature_sources(cls):
@@ -210,9 +232,47 @@ def _feature_names_hook(kind):
             return out
 
         wrapper._ckksml_names = True
+        if not fn.__doc__ and fn.__name__ in _METHOD_DOCS:
+            wrapper.__doc__ = _method_doc(fn.__name__)
+        elif not fn.__doc__ and fn.__name__ in _FIT_DOCS:
+            wrapper.__doc__ = _FIT_DOCS[fn.__name__]
         return wrapper
 
     return decorate
+
+
+_FHE_DOC = """fhe : {"disable", "simulate", "execute"}, default="disable"
+    "disable" runs the scikit-learn model in the clear. "execute" encrypts X, computes on the
+    ciphertexts and decrypts the result. "simulate" runs the same computation without encryption,
+    which is much faster and gives the same result up to about 1e-7. "simulate" and "execute" need
+    ``compile(X)`` first."""
+
+_METHOD_DOCS = {
+    "predict": ("Predict, in the clear or on encrypted data.",
+                "y_pred : ndarray\n    The predictions, in the form the scikit-learn model returns them."),
+    "predict_proba": ("Class probabilities, in the clear or on encrypted data.",
+                      "proba : ndarray of shape (n_samples, n_classes)\n    Columns in the order of ``classes_``."),
+    "decision_function": ("Decision scores, in the clear or on encrypted data.",
+                          "scores : ndarray\n    As the scikit-learn model's ``decision_function``."),
+    "transform": ("Transform, in the clear or on encrypted data.",
+                  "X_new : ndarray of shape (n_samples, n_components)\n    The transformed samples."),
+    "score_samples": ("Per-sample scores, in the clear or on encrypted data.",
+                      "scores : ndarray of shape (n_samples,)\n    As the scikit-learn model's ``score_samples``."),
+}
+
+
+_FIT_DOCS = {
+    "fit": "Train the model in the clear, as scikit-learn does; returns the estimator.",
+    "fit_transform": "Fit, then transform X in the clear; returns the transformed samples.",
+    "fit_predict": "Fit, then predict on X in the clear; returns the predictions.",
+}
+
+
+def _method_doc(name):
+    summary, returns = _METHOD_DOCS[name]
+    return (f"{summary}\n\nParameters\n----------\nX : array-like of shape (n_samples, n_features)\n"
+            f"    Samples. Under encryption, values outside the range seen by ``compile`` can be clipped to it,\n"
+            f"    with a ``CKKSInputRangeWarning``.\n{_FHE_DOC}\n\nReturns\n-------\n{returns}\n")
 
 
 _FEW_CALIBRATION_SAMPLES = 10   # compile on fewer samples warns that the calibrated range is narrow
@@ -223,11 +283,16 @@ _CHECKED_METHODS = ("predict", "predict_proba", "predict_log_proba", "decision_f
 
 
 def _hook_names(cls, name):
-    fn = cls.__dict__.get(name)
+    """Hook the method ``name`` where it is defined: in ``cls`` or in one of ckksml's own base classes
+    (CKKSTransformerMixin, ...). Returns it when ``cls`` itself defines it."""
+    owner = next((c for c in cls.__mro__ if name in c.__dict__), None)
+    if owner is None or not owner.__module__.startswith("ckksml"):
+        return None
+    fn = owner.__dict__[name]
     if inspect.isfunction(fn) and not getattr(fn, "_ckksml_names", False):
         fn = _feature_names_hook("fit" if name in _FIT_METHODS else "check")(fn)
-        setattr(cls, name, fn)
-    return fn
+        setattr(owner, name, fn)
+    return fn if owner is cls else None
 
 
 def _wrapped_model(est):
@@ -314,7 +379,7 @@ class BaseCKKSEstimator(BaseEstimator):
 
     # ------------------------------------------------------------------ training
     def fit(self, X, y, **fit_params):
-        """Train the wrapped scikit-learn model in the clear."""
+        """Train the model in the clear, exactly as scikit-learn does; returns the estimator."""
         X = to_numpy_2d(X, **self._input_rules())
         self.sklearn_model_ = self.sklearn_model_class(**self.get_sklearn_params())
         self.sklearn_model_.fit(X, y, **fit_params)
@@ -409,19 +474,27 @@ class BaseCKKSEstimator(BaseEstimator):
         raise NotImplementedError
 
     def compile(self, X, **_ignored):
-        """Calibrate on representative data, build the CKKS program and size the crypto context.
+        """Prepare the fitted model for encrypted predictions.
 
-        1. ``_make_program``: model constants, input box, polynomial approximations (on calibrated
-           ranges) and output mode;
-        2. dry run on ``DepthTracker`` -> exact multiplicative depth;
-        3. choose scale / ring dimension (smallest secure N) -> ``CKKSContext``;
-        4. second dry run with the real slot count -> rotation keys actually needed.
-        Key generation is lazy (first ``execute``) or explicit via ``fhe_circuit_.keygen()``.
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, n_features)
+            Representative data, usually the training data. It sets the range of each feature that
+            encrypted predictions accept: later inputs outside it are clipped, with a warning.
 
-        ``X`` sets the input range that encrypted predictions accept; the training data is the usual
-        choice. Returns the estimator itself, as ``fit`` does, so calls can be chained:
-        ``model.fit(X, y).compile(X).predict(X_new, fhe="execute")``. The compiled circuit is
-        ``fhe_circuit_``.
+        Returns
+        -------
+        self
+            The estimator, as ``fit`` returns it, so calls can be chained:
+            ``model.fit(X, y).compile(X).predict(X_new, fhe="execute")``. The compiled circuit, with the
+            chosen CKKS parameters, is ``fhe_circuit_``; ``fhe_circuit_.describe()`` summarizes it.
+
+        Notes
+        -----
+        The program is built with its polynomial approximations on the calibrated ranges, run once
+        without data to measure its multiplicative depth and rotations, and given the smallest ring
+        dimension that is secure for that depth. Keys are generated at the first ``fhe="execute"``
+        call, or by ``keygen()``.
         """
         self.check_model_is_fitted()
         X = to_numpy_2d(X, **self._input_rules())
@@ -461,6 +534,11 @@ class BaseCKKSEstimator(BaseEstimator):
                 program.forward(backend, [Tracked(0) for _ in range(layout.n_inputs(g))], layout, g)
 
     def keygen(self, force: bool = False):
+        """Generate the OpenFHE keys now instead of at the first ``fhe="execute"`` call.
+
+        Key generation takes from a fraction of a second for linear models to tens of seconds for large
+        trees; calling it ahead keeps that time out of the first prediction. ``force=True`` generates new
+        keys even if they exist."""
         self._check_compiled()
         return self.fhe_circuit_.keygen(force=force)
 

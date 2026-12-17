@@ -215,11 +215,48 @@ class _NeuralNetBase(BaseCKKSEstimator):
 
 
 class NeuralNetClassifier(CKKSClassifierMixin, _NeuralNetBase):
-    """MLP classifier. FHE: whole network (logits) [+ softmax/sigmoid or argmax with fhe_output]."""
+    """Multilayer perceptron classifier, trained with PyTorch, whose inference can run on encrypted data.
+
+    The interface is skorch's: ``module__n_layers``, ``module__n_hidden_neurons_multiplier`` and
+    ``module__activation_function`` set the network; ``max_epochs``, ``lr``, ``batch_size`` and
+    ``optimizer`` set the training. ``from_sklearn_model`` wraps a skorch network that is already trained.
+    Under encryption the network runs whole (the logits, with the softmax or the argmax depending on
+    ``fhe_output``); activations other than polynomials are approximated on the ranges that ``compile``
+    measures.
+
+    Usage::
+
+        model = NeuralNetClassifier(max_epochs=50)
+        model.fit(X_train, y_train)          # PyTorch training, in the clear
+        model.compile(X_train)               # input range and CKKS parameters
+        model.predict(X_new, fhe="execute")  # encrypt, compute on ciphertexts, decrypt
+
+    ``fhe="simulate"`` runs the same computation without encryption, to check it quickly.
+
+    Documentation: https://ckksml.org/models/NeuralNetClassifier.html
+    """
 
 
 class NeuralNetRegressor(CKKSRegressorMixin, _NeuralNetBase):
-    """MLP regressor. FHE: whole network."""
+    """Multilayer perceptron regressor, trained with PyTorch, whose inference can run on encrypted data.
+
+    The interface is skorch's: ``module__n_layers``, ``module__n_hidden_neurons_multiplier`` and
+    ``module__activation_function`` set the network; ``max_epochs``, ``lr``, ``batch_size`` and
+    ``optimizer`` set the training. ``from_sklearn_model`` wraps a skorch network that is already trained.
+    Under encryption the network runs whole; activations other than polynomials are approximated
+    on the ranges that ``compile`` measures.
+
+    Usage::
+
+        model = NeuralNetRegressor(max_epochs=50)
+        model.fit(X_train, y_train)          # PyTorch training, in the clear
+        model.compile(X_train)               # input range and CKKS parameters
+        model.predict(X_new, fhe="execute")  # encrypt, compute on ciphertexts, decrypt
+
+    ``fhe="simulate"`` runs the same computation without encryption, to check it quickly.
+
+    Documentation: https://ckksml.org/models/NeuralNetRegressor.html
+    """
 
     _task = "regression"
 
