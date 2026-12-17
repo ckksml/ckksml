@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://github.com/ckksml/ckksml/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://github.com/ckksml/ckksml/actions/workflows/ci.yml/badge.svg?branch=main&event=push"></a>
-  <a href="https://pypi.org/project/ckksml/"><img alt="PyPI" src="https://img.shields.io/pypi/v/ckksml"></a>
+  <a href="https://pypi.org/project/ckksml/"><img alt="PyPI" src="https://img.shields.io/pypi/v/ckksml?label=PyPI"></a>
   <a href="#installation"><img alt="Python 3.12 | 3.13" src="https://img.shields.io/badge/python-3.12%20%7C%203.13-blue"></a>
   <a href="https://github.com/ckksml/ckksml/blob/main/LICENSE"><img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-blue"></a>
 </p>
