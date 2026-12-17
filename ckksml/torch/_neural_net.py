@@ -19,7 +19,7 @@ from ..programs.mlp import NN_CKKS_PARAMS, build_nn_program
 
 
 # ==============================================================================================
-# Torch model + clear predictor (plays the role of the "sklearn_model")
+# Torch model + clear predictor (plays the role of the "sklearn_model_")
 # ==============================================================================================
 class MLP(nn.Module):
     """n_layers linear layers; hidden width = int(input_dim * n_hidden_neurons_multiplier)."""
@@ -169,7 +169,7 @@ class _NeuralNetBase(BaseCKKSEstimator):
                 if self.verbose:
                     print(f"epoch {epoch + 1}/{self.max_epochs} loss={total / n:.4f}")
             self.train_time_ = time.perf_counter() - t0
-        self.sklearn_model = TorchMLPModel(module.cpu(), classes, X.shape[1])
+        self.sklearn_model_ = TorchMLPModel(module.cpu(), classes, X.shape[1])
         self._on_fitted(X)
         return self
 
@@ -193,14 +193,14 @@ class _NeuralNetBase(BaseCKKSEstimator):
         if classes is None and cls._task == "classification":
             classes = getattr(model, "classes_", None)
         est = cls(**ckks_kwargs)
-        est.sklearn_model = TorchModuleView(module, task=cls._task, classes=classes)
+        est.sklearn_model_ = TorchModuleView(module, task=cls._task, classes=classes)
         est._on_fitted(None)
         if X is not None:
             est.compile(X)
         return est
 
     def _make_program(self, X):
-        model = self.sklearn_model
+        model = self.sklearn_model_
         if X.shape[1] != model.n_features_in_:
             raise ValueError(f"X has {X.shape[1]} features, the model expects {model.n_features_in_}")
         if self.packing == "neuron":  # opt-in: neuron-packed program (logits only)

@@ -71,14 +71,14 @@ class _CentreClusterBase(BaseCKKSEstimator):
 
     def fit(self, X, y=None, **fit_params):
         X = to_numpy_2d(X)
-        self.sklearn_model = self.sklearn_model_class(**self.get_sklearn_params())
-        self.sklearn_model.fit(X, **fit_params)
+        self.sklearn_model_ = self.sklearn_model_class(**self.get_sklearn_params())
+        self.sklearn_model_.fit(X, **fit_params)
         self._on_fitted(X)
         return self
 
     def _centres(self):
         """(centres, labeler, columns used by transform)."""
-        C = np.asarray(self.sklearn_model.cluster_centers_, dtype=np.float64)
+        C = np.asarray(self.sklearn_model_.cluster_centers_, dtype=np.float64)
         return C, ArgminLabeler(), np.arange(len(C))
 
     def _make_program(self, X):
@@ -90,18 +90,18 @@ class _CentreClusterBase(BaseCKKSEstimator):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.predict(to_numpy_2d(X))
+            return self.sklearn_model_.predict(to_numpy_2d(X))
         return self.program_.postprocess_predict(self._raw_predict(X, fhe))
 
     def transform(self, X, fhe="disable"):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.transform(to_numpy_2d(X))
+            return self.sklearn_model_.transform(to_numpy_2d(X))
         return self.program_.postprocess_transform(self._raw_predict(X, fhe))
 
     def fit_predict(self, X, y=None, **fit_params):
-        return self.fit(X, **fit_params).sklearn_model.labels_
+        return self.fit(X, **fit_params).sklearn_model_.labels_
 
 
 class KMeans(_CentreClusterBase):
@@ -116,7 +116,7 @@ class AffinityPropagation(_CentreClusterBase):
     sklearn_model_class = sk_cluster.AffinityPropagation
 
     def _centres(self):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if sk.affinity != "euclidean":
             raise ValueError("AffinityPropagation: only affinity='euclidean' has centres to compare with")
         if len(sk.cluster_centers_indices_) == 0:
@@ -132,7 +132,7 @@ class Birch(_CentreClusterBase):
     sklearn_model_class = sk_cluster.Birch
 
     def _centres(self):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         C = np.asarray(sk.subcluster_centers_, dtype=np.float64)
         return C, ArgminLabeler(sk.subcluster_labels_), np.arange(len(C))
 
@@ -141,7 +141,7 @@ class BisectingKMeans(_CentreClusterBase):
     sklearn_model_class = sk_cluster.BisectingKMeans
 
     def _centres(self):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         shift = getattr(sk, "_X_mean", 0.0)
         centres, nodes = [], []
 

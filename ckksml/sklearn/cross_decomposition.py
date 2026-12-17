@@ -13,13 +13,13 @@ from .linear_model import _LinearRegressorBase
 
 class _PLSBase(_LinearRegressorBase):
     def _linear_params(self):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         coef = np.atleast_2d(np.asarray(sk.coef_, dtype=np.float64))     # (n_targets, n_features)
         b = np.asarray(sk.intercept_, dtype=np.float64).reshape(-1) - coef @ sk._x_mean
         return coef, b
 
     def transform(self, X, Y=None):
-        return self.sklearn_model.transform(X, Y) if Y is not None else self.sklearn_model.transform(X)
+        return self.sklearn_model_.transform(X, Y) if Y is not None else self.sklearn_model_.transform(X)
 
 
 class PLSRegression(_PLSBase):

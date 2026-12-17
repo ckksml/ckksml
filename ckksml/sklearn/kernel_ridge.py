@@ -22,7 +22,7 @@ class KernelRidge(CKKSRegressorMixin, BaseCKKSEstimator):
     _extra_params = {k: v for k, v in KERNEL_EXTRA.items() if not k.startswith("sign")}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if not isinstance(sk.kernel, str) or sk.kernel not in _ALIASES:
             raise ValueError(f"kernel={sk.kernel!r} is not supported in FHE; use one of {sorted(_ALIASES)}")
         if sk.kernel_params:

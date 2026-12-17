@@ -19,8 +19,10 @@ encrypted forward pass and the clear post-processing.
 """
 
 import copy
+import functools
 import inspect
 import time
+import warnings
 from typing import Any
 
 import numpy as np
@@ -119,7 +121,7 @@ def _sk_names(cls):
 
 
 class CKKSCircuit:
-    """What ``compile`` returns: the crypto context and the compiled program (``model.fhe_circuit``)."""
+    """What ``compile`` returns: the crypto context and the compiled program (``model.fhe_circuit_``)."""
 
     def __init__(self, context: CKKSContext, program, tracker: DepthTracker):
         self.context = context
@@ -155,9 +157,79 @@ def _requires_fit(est) -> bool:
     return bool(get_tags(est).requires_fit)
 
 
+def _feature_names(X):
+    """The column names of a DataFrame when they are all strings, as scikit-learn records them; else None."""
+    columns = getattr(X, "columns", None)
+    if columns is None or len(columns) == 0 or not all(isinstance(c, str) for c in columns):
+        return None
+    return np.asarray(columns, dtype=object)
+
+
+def _check_feature_names(est, X):
+    """scikit-learn's checks between the column names seen in fit and those of X."""
+    fitted, names = est.__dict__.get("feature_names_in_"), _feature_names(X)
+    name = type(est).__name__
+    if fitted is None and names is None:
+        return
+    if fitted is None:
+        warnings.warn(f"X has feature names, but {name} was fitted without feature names", UserWarning,
+                      stacklevel=4)
+    elif names is None:
+        warnings.warn(f"X does not have valid feature names, but {name} was fitted with feature names",
+                      UserWarning, stacklevel=4)
+    elif len(fitted) != len(names) or (fitted != names).any():
+        raise ValueError("The feature names should match those that were passed during fit.")
+
+
+def _feature_names_hook(kind):
+    """Record (kind "fit") or check (kind "check") the column names of X, once per public call: methods
+    that call other public methods (fit_transform -> fit, score -> predict) check only at the outer call.
+    Kind "partial" (partial_fit) records on the first call and checks on the next ones."""
+
+    def decorate(fn):
+        @functools.wraps(fn)
+        def wrapper(self, *args, **kwargs):
+            if self.__dict__.get("_ckksml_in_call"):
+                return fn(self, *args, **kwargs)
+            X = args[0] if args else kwargs.get("X")
+            record = kind == "fit" or (kind == "partial" and "sklearn_model_" not in self.__dict__)
+            self.__dict__["_ckksml_in_call"] = True
+            try:
+                if not record and X is not None:
+                    _check_feature_names(self, X)
+                out = fn(self, *args, **kwargs)
+            finally:
+                del self.__dict__["_ckksml_in_call"]
+            if record:
+                names = _feature_names(X)
+                if names is None:
+                    self.__dict__.pop("feature_names_in_", None)
+                else:
+                    self.feature_names_in_ = names
+            return out
+
+        wrapper._ckksml_names = True
+        return wrapper
+
+    return decorate
+
+
+_FIT_METHODS = ("fit", "fit_transform", "fit_predict")
+_CHECKED_METHODS = ("predict", "predict_proba", "predict_log_proba", "decision_function", "transform",
+                    "score_samples", "score", "compile", "partial_fit")
+
+
+def _hook_names(cls, name):
+    fn = cls.__dict__.get(name)
+    if inspect.isfunction(fn) and not getattr(fn, "_ckksml_names", False):
+        fn = _feature_names_hook("fit" if name in _FIT_METHODS else "check")(fn)
+        setattr(cls, name, fn)
+    return fn
+
+
 def _wrapped_model(est):
     """The fitted scikit-learn model, or before fit an unfitted one with the same parameters."""
-    model = est.__dict__.get("sklearn_model")
+    model = est.__dict__.get("sklearn_model_")
     if model is None:
         model = est.sklearn_model_class(**est.get_sklearn_params())
     return model
@@ -190,11 +262,13 @@ _CLEAR_METHODS = ("apply", "staged_predict", "staged_predict_proba", "staged_dec
 def _clear_method(name):
     def method(self, *args, **kwargs):
         self.check_model_is_fitted()
-        return getattr(self.sklearn_model, name)(*args, **kwargs)
+        if args and hasattr(args[0], "columns"):   # the wrapped model was fitted on arrays
+            args = (to_numpy_2d(args[0], **self._input_rules()), *args[1:])
+        return getattr(self.sklearn_model_, name)(*args, **kwargs)
 
     method.__name__ = method.__qualname__ = name
     method.__doc__ = f"``{name}`` of the wrapped scikit-learn model, computed in the clear."
-    return available_if(_wrapped_has(name))(method)
+    return available_if(_wrapped_has(name))(_feature_names_hook("check")(method))
 
 
 class BaseCKKSEstimator(BaseEstimator):
@@ -205,9 +279,9 @@ class BaseCKKSEstimator(BaseEstimator):
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
-        for name in _OPTIONAL_METHODS:
-            fn = cls.__dict__.get(name)
-            if inspect.isfunction(fn):
+        for name in _FIT_METHODS + _CHECKED_METHODS:
+            fn = _hook_names(cls, name)
+            if name in _OPTIONAL_METHODS and inspect.isfunction(fn):
                 setattr(cls, name, available_if(_wrapped_has(name))(fn))
         if cls.__dict__.get("sklearn_model_class") is not None:
             _install_init(cls)
@@ -218,8 +292,8 @@ class BaseCKKSEstimator(BaseEstimator):
         # expose the fitted attributes of the wrapped model (coef_, classes_, n_features_in_, ...)
         if name == "program_":
             raise AttributeError(f"{type(self).__name__} is not compiled; call compile(X) first")
-        if name.endswith("_") and not name.startswith("__") and "sklearn_model" in self.__dict__:
-            return getattr(self.__dict__["sklearn_model"], name)
+        if name.endswith("_") and not name.startswith("__") and "sklearn_model_" in self.__dict__:
+            return getattr(self.__dict__["sklearn_model_"], name)
         raise AttributeError(f"{type(self).__name__!s} has no attribute {name!r}")
 
     @classmethod
@@ -237,20 +311,20 @@ class BaseCKKSEstimator(BaseEstimator):
     def fit(self, X, y, **fit_params):
         """Train the wrapped scikit-learn model in the clear."""
         X = to_numpy_2d(X, **self._input_rules())
-        self.sklearn_model = self.sklearn_model_class(**self.get_sklearn_params())
-        self.sklearn_model.fit(X, y, **fit_params)
+        self.sklearn_model_ = self.sklearn_model_class(**self.get_sklearn_params())
+        self.sklearn_model_.fit(X, y, **fit_params)
         self._on_fitted(X)
         return self
 
     @classmethod
-    def from_sklearn_model(cls, sklearn_model, X=None, **ckks_kwargs):
+    def from_sklearn_model(cls, sklearn_model_, X=None, **ckks_kwargs):
         """Wrap an already-fitted scikit-learn model (optionally compiling it on ``X``)."""
-        check_is_fitted(sklearn_model)
-        if not isinstance(sklearn_model, cls.sklearn_model_class):
-            raise TypeError(f"Expected a {cls.sklearn_model_class.__name__}, got {type(sklearn_model).__name__}")
-        params = {k: v for k, v in sklearn_model.get_params(deep=False).items() if k in cls._sklearn_param_names()}
+        check_is_fitted(sklearn_model_)
+        if not isinstance(sklearn_model_, cls.sklearn_model_class):
+            raise TypeError(f"Expected a {cls.sklearn_model_class.__name__}, got {type(sklearn_model_).__name__}")
+        params = {k: v for k, v in sklearn_model_.get_params(deep=False).items() if k in cls._sklearn_param_names()}
         model = cls(**params, **ckks_kwargs)
-        model.sklearn_model = copy.deepcopy(sklearn_model)
+        model.sklearn_model_ = copy.deepcopy(sklearn_model_)
         model._on_fitted(None)
         if X is not None:
             model.compile(X)
@@ -258,36 +332,39 @@ class BaseCKKSEstimator(BaseEstimator):
 
     def _on_fitted(self, X):
         """Hook: reset compilation state after (re)fitting."""
-        self.fhe_circuit = None
+        self.fhe_circuit_ = None
         self.__dict__.pop("program_", None)
 
     def __getstate__(self):
         """Pickling (joblib, pickle) keeps the compiled program but not the OpenFHE context and keys,
         which cannot be serialized; the context is rebuilt, with new keys, at the first encrypted run."""
         state = dict(super().__getstate__())
-        if state.get("fhe_circuit") is not None:
-            state["fhe_circuit"] = None
+        if state.get("fhe_circuit_") is not None:
+            state["fhe_circuit_"] = None
             state["program_"] = strip_caches(state["program_"])
         state.pop("last_run_", None)
         return state
 
     @available_if(_wrapped_has("partial_fit"))
+    @_feature_names_hook("partial")
     def partial_fit(self, X, y=None, **fit_params):
         """Update the wrapped model in the clear; the model must be compiled again afterwards."""
         X = to_numpy_2d(X, **self._input_rules())
-        if "sklearn_model" not in self.__dict__:
-            self.sklearn_model = self.sklearn_model_class(**self.get_sklearn_params())
+        if "sklearn_model_" not in self.__dict__:
+            self.sklearn_model_ = self.sklearn_model_class(**self.get_sklearn_params())
         args = (X,) if y is None else (X, y)
-        self.sklearn_model.partial_fit(*args, **fit_params)
+        self.sklearn_model_.partial_fit(*args, **fit_params)
         self._on_fitted(X)
         return self
 
     @available_if(lambda est: _wrapped_has("fit_transform")(est) and hasattr(type(est), "transform"))
+    @_feature_names_hook("fit")
     def fit_transform(self, X, y=None, **fit_params):
         """Fit in the clear, then ``transform`` X in the clear (compile first to use ``transform(X, fhe=...)``)."""
         return self.fit(X, y, **fit_params).transform(X)
 
     @available_if(lambda est: _wrapped_has("fit_predict")(est) and hasattr(type(est), "predict"))
+    @_feature_names_hook("fit")
     def fit_predict(self, X, y=None, **fit_params):
         """Fit in the clear, then ``predict`` X in the clear."""
         return self.fit(X, y, **fit_params).predict(X)
@@ -313,14 +390,14 @@ class BaseCKKSEstimator(BaseEstimator):
 
     def __sklearn_is_fitted__(self) -> bool:
         """For scikit-learn's check_is_fitted (used by Pipeline and the meta-estimators)."""
-        return "sklearn_model" in self.__dict__
+        return "sklearn_model_" in self.__dict__
 
     def check_model_is_fitted(self):
-        if "sklearn_model" not in self.__dict__:
+        if "sklearn_model_" not in self.__dict__:
             raise NotFittedError(f"This {type(self).__name__} instance is not fitted yet; call fit() or "
                                  "from_sklearn_model() first.")
-        if _requires_fit(self.sklearn_model):    # stateless estimators (e.g. SparseCoder) have nothing to fit
-            check_is_fitted(self.sklearn_model)
+        if _requires_fit(self.sklearn_model_):    # stateless estimators (e.g. SparseCoder) have nothing to fit
+            check_is_fitted(self.sklearn_model_)
 
     # ------------------------------------------------------------------ compilation
     def _make_program(self, X_calib: np.ndarray):
@@ -334,15 +411,15 @@ class BaseCKKSEstimator(BaseEstimator):
         2. dry run on ``DepthTracker`` -> exact multiplicative depth;
         3. choose scale / ring dimension (smallest secure N) -> ``CKKSContext``;
         4. second dry run with the real slot count -> rotation keys actually needed.
-        Key generation is lazy (first ``execute``) or explicit via ``fhe_circuit.keygen()``.
+        Key generation is lazy (first ``execute``) or explicit via ``fhe_circuit_.keygen()``.
         """
         self.check_model_is_fitted()
         X = to_numpy_2d(X, **self._input_rules())
         t0 = time.perf_counter()
         program = self._make_program(X)
-        self.fhe_circuit = self._build_circuit(program)
+        self.fhe_circuit_ = self._build_circuit(program)
         self.compile_time_ = time.perf_counter() - t0
-        return self.fhe_circuit
+        return self.fhe_circuit_
 
     def _build_circuit(self, program) -> CKKSCircuit:
         """Exact depth by dry run, crypto context, then the rotation keys the program needs."""
@@ -368,19 +445,19 @@ class BaseCKKSEstimator(BaseEstimator):
 
     def keygen(self, force: bool = False):
         self._check_compiled()
-        return self.fhe_circuit.keygen(force=force)
+        return self.fhe_circuit_.keygen(force=force)
 
     def _check_compiled(self):
-        if getattr(self, "fhe_circuit", None) is None:
+        if getattr(self, "fhe_circuit_", None) is None:
             if "program_" not in self.__dict__:
                 raise AttributeError(f"{type(self).__name__} is not compiled; call compile(X) first")
-            self.fhe_circuit = self._build_circuit(self.program_)   # after unpickling
+            self.fhe_circuit_ = self._build_circuit(self.program_)   # after unpickling
 
     # ------------------------------------------------------------------ inference
     def _fhe_run(self, X, fhe: FheMode) -> np.ndarray:
         """Run the program on X (simulate or execute). Returns the unpacked FHE outputs."""
         self._check_compiled()
-        program, ctx = self.program_, self.fhe_circuit.context
+        program, ctx = self.program_, self.fhe_circuit_.context
         ctx.activate()
         # client: clipping (clear)
         X = program.preprocess(to_numpy_2d(X, **self._input_rules()))
@@ -422,10 +499,11 @@ for _name in _CLEAR_METHODS:
 
 
 @available_if(_wrapped_has("score"))
+@_feature_names_hook("check")
 def _clear_score(self, X, y=None, **kwargs):
     """``score`` of the wrapped scikit-learn model, computed in the clear."""
     self.check_model_is_fitted()
-    return self.sklearn_model.score(X, y, **kwargs)
+    return self.sklearn_model_.score(to_numpy_2d(X, **self._input_rules()), y, **kwargs)
 
 
 BaseCKKSEstimator.score = _clear_score   # classifiers and regressors use their mixin's score instead
@@ -436,10 +514,10 @@ class CKKSRegressorMixin(RegressorMixin):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.predict(to_numpy_2d(X, **self._input_rules()))
+            return self.sklearn_model_.predict(to_numpy_2d(X, **self._input_rules()))
         y = np.asarray(self.program_.postprocess_predict(self._raw_predict(X, fhe)))
         try:                 # (n,) or (n, 1), as scikit-learn returns for this model
-            ndim = np.ndim(self.sklearn_model.predict(to_numpy_2d(X, **self._input_rules())[:1]))
+            ndim = np.ndim(self.sklearn_model_.predict(to_numpy_2d(X, **self._input_rules())[:1]))
         except Exception:  # pragma: no cover
             ndim = y.ndim
         if ndim == 2 and y.ndim == 1:
@@ -454,33 +532,36 @@ class CKKSClassifierMixin(ClassifierMixin):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.predict(to_numpy_2d(X, **self._input_rules()))
+            return self.sklearn_model_.predict(to_numpy_2d(X, **self._input_rules()))
         idx = self.program_.postprocess_predict(self._raw_predict(X, fhe))
         return self.classes_[idx]
 
     @available_if(_wrapped_has("predict_proba"))
+    @_feature_names_hook("check")
     def predict_proba(self, X, fhe="disable"):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.predict_proba(to_numpy_2d(X, **self._input_rules()))
+            return self.sklearn_model_.predict_proba(to_numpy_2d(X, **self._input_rules()))
         return self.program_.postprocess_proba(self._raw_predict(X, fhe))
 
     @available_if(_wrapped_has("predict_log_proba"))
+    @_feature_names_hook("check")
     def predict_log_proba(self, X, fhe="disable"):
         """Logarithm of ``predict_proba``; under encryption, of the decrypted probabilities (clipped to be
         positive, since the approximation can return values slightly below zero)."""
         if FheMode.validate(fhe) == FheMode.DISABLE:
             self.check_model_is_fitted()
-            return self.sklearn_model.predict_log_proba(to_numpy_2d(X, **self._input_rules()))
+            return self.sklearn_model_.predict_log_proba(to_numpy_2d(X, **self._input_rules()))
         return np.log(np.clip(self.predict_proba(X, fhe=fhe), np.finfo(np.float64).tiny, None))
 
     @available_if(_wrapped_has("decision_function"))
+    @_feature_names_hook("check")
     def decision_function(self, X, fhe="disable"):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.decision_function(to_numpy_2d(X, **self._input_rules()))
+            return self.sklearn_model_.decision_function(to_numpy_2d(X, **self._input_rules()))
         return self.program_.postprocess_decision(self._raw_predict(X, fhe))
 
 
@@ -500,3 +581,10 @@ def model_classes_for(sk_cls) -> list:
     ckksml.xgboost and ckksml.torch (and with them XGBoost and PyTorch) are imported only when none matches."""
     found = [cls for cls in _ALL_MODELS if cls.sklearn_model_class is sk_cls]
     return found or [cls for cls in all_models() if cls.sklearn_model_class is sk_cls]
+
+
+for _cls in (BaseCKKSEstimator, CKKSRegressorMixin, CKKSClassifierMixin):
+    for _name in _FIT_METHODS + _CHECKED_METHODS:
+        _attr = _cls.__dict__.get(_name)
+        if inspect.isfunction(_attr):   # the methods behind available_if are hooked where they are defined
+            _hook_names(_cls, _name)

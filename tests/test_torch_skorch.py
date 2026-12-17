@@ -89,7 +89,7 @@ def test_sequential_relu_simulate_and_execute(binary_data):
     assert _agree(model.predict(Xte, fhe="simulate"), ref.argmax(1)) >= 0.97
     exe = np.asarray(model.decision_function(Xte[:10], fhe="execute")).reshape(10, -1)
     assert np.abs(exe - sim[:10]).max() < 1e-3
-    d = model.fhe_circuit.describe()
+    d = model.fhe_circuit_.describe()
     assert d["model"] == "mlp" and d["hidden_neurons"] == [8]
 
 
@@ -99,7 +99,7 @@ def test_neuron_packing(binary_data):
     net = _train(nn.Sequential(nn.Linear(30, 6), nn.Tanh(), nn.Linear(6, 2)), Xtr, ytr)
     feat = _wrap(net, Xtr)
     packed = _wrap(net, Xtr, packing="neuron")
-    assert packed.fhe_circuit.describe()["model"] == "mlp:neuron-packed"
+    assert packed.fhe_circuit_.describe()["model"] == "mlp:neuron-packed"
     np.testing.assert_allclose(packed.decision_function(Xte, fhe="simulate"),
                                feat.decision_function(Xte, fhe="simulate"), atol=0.02)
 
@@ -111,7 +111,7 @@ def test_batchnorm_folding_is_exact(binary_data):
     net = _randomize_bn(nn.Sequential(nn.BatchNorm1d(30), nn.Linear(30, 8), nn.BatchNorm1d(8), nn.Tanh(),
                                       nn.Linear(8, 6), nn.BatchNorm1d(6, affine=False), nn.Linear(6, 2)))
     model = _wrap(net.eval(), Xtr)
-    layers = model.sklearn_model.layers()
+    layers = model.sklearn_model_.layers()
     assert [W.shape for W, _, _ in layers] == [(8, 30), (2, 8)]       # BatchNorms and Linear(8,6)+Linear(6,2) folded
     np.testing.assert_allclose(model.decision_function(Xte), _torch64(net, Xte), atol=1e-10)
 
@@ -125,7 +125,7 @@ def test_batchnorm_folding_through_fhe_is_exact(binary_data):
     for p in net.parameters():
         p.data.mul_(0.3)
     model = _wrap(net.eval(), Xtr)
-    assert model.fhe_circuit.describe()["program_depth"] == 5      # 2 levels per hidden layer + output
+    assert model.fhe_circuit_.describe()["program_depth"] == 5      # 2 levels per hidden layer + output
     np.testing.assert_allclose(model.decision_function(Xtr, fhe="simulate"), _torch64(net, Xtr),
                                rtol=1e-6, atol=1e-6)
 
@@ -135,8 +135,8 @@ def test_consecutive_linears_are_merged(regression_data):
     torch.manual_seed(3)
     net = nn.Sequential(nn.Linear(10, 7), nn.Linear(7, 5), nn.Identity(), nn.Linear(5, 1))
     model = _wrap(net, Xtr, regression=True)
-    assert len(model.sklearn_model.layers()) == 1
-    assert model.fhe_circuit.describe()["program_depth"] == 1
+    assert len(model.sklearn_model_.layers()) == 1
+    assert model.fhe_circuit_.describe()["program_depth"] == 1
     np.testing.assert_allclose(np.ravel(model.predict(Xte, fhe="simulate")),
                                _torch64(net, model.program_.preprocess(Xte)).ravel(), atol=1e-6)
 
@@ -159,7 +159,7 @@ def test_dropout_and_flatten_are_ignored(binary_data):
     net = _DropoutNet().train()                      # traced in eval mode; the user's module is untouched
     model = _wrap(net, Xtr)
     assert net.training
-    assert len(model.sklearn_model.layers()) == 2
+    assert len(model.sklearn_model_.layers()) == 2
     np.testing.assert_allclose(model.decision_function(Xte), _torch64(net, Xte), atol=1e-10)
 
 
@@ -212,7 +212,7 @@ def test_leading_and_trailing_activations(regression_data):
     torch.manual_seed(6)
     net = nn.Sequential(nn.Tanh(), nn.Linear(10, 4), nn.ReLU(), nn.Linear(4, 3), nn.Tanh())
     model = _wrap(net, Xtr, regression=True)
-    shapes = [W.shape for W, _, _ in model.sklearn_model.layers()]
+    shapes = [W.shape for W, _, _ in model.sklearn_model_.layers()]
     assert shapes == [(10, 10), (4, 10), (3, 4), (3, 3)]
     ref = _torch64(net, model.program_.preprocess(Xte))
     np.testing.assert_allclose(model.predict(Xte, fhe="simulate"), ref, atol=0.03)
@@ -236,7 +236,7 @@ def test_final_normalization_applied_by_client(final, multiclass_data):
 
     net = Net().eval()
     model = _wrap(net, Xtr)
-    assert model.sklearn_model.norm_ in ("softmax", "log_softmax")
+    assert model.sklearn_model_.norm_ in ("softmax", "log_softmax")
     np.testing.assert_allclose(model.predict_proba(Xte), _softmax(_torch64(net.body, Xte)), atol=1e-10)
     np.testing.assert_allclose(model.predict_proba(Xtr, fhe="simulate"), _softmax(_torch64(net.body, Xtr)),
                                atol=1e-5)
@@ -248,7 +248,7 @@ def test_binary_sigmoid_output(binary_data):
     net = _train(nn.Sequential(nn.Linear(30, 4), nn.ReLU(), nn.Linear(4, 1), nn.Sigmoid()), Xtr,
                  ytr.reshape(-1, 1).astype(np.float32), loss=nn.BCELoss())
     model = _wrap(net, Xtr)
-    assert model.sklearn_model.norm_ == "sigmoid" and len(model.sklearn_model.layers()) == 2
+    assert model.sklearn_model_.norm_ == "sigmoid" and len(model.sklearn_model_.layers()) == 2
     ref = _torch64(net, Xte)[:, 0]
     p = model.predict_proba(Xte, fhe="simulate")
     assert p.shape == (len(Xte), 2) and np.abs(p[:, 1] - ref).max() < 0.05

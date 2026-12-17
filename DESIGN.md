@@ -8,7 +8,10 @@ interface (`ckksml.torch`). Each class is a scikit-learn estimator with the clas
 parameters of the model it wraps, whose inference can run on data encrypted with the CKKS scheme from
 OpenFHE. Models without that interface (arbitrary torch modules, ONNX graphs) are out of scope. A `compile` step and an `fhe` argument on
 `predict`, `predict_proba` and `decision_function` are added to the scikit-learn API; this workflow was
-inspired by Concrete ML, which provides encrypted inference with TFHE.
+inspired by Concrete ML, which provides encrypted inference with TFHE. Everything else follows scikit-learn's
+own conventions, checked by its `check_estimator`: attributes created by `fit` and `compile` end with an
+underscore (`sklearn_model_`, `fhe_circuit_`, `feature_names_in_`), the estimator tags are those of the wrapped
+model, and a class has `predict_proba`, `decision_function` or `transform` exactly when the wrapped model does.
 
 The design targets batch inference: a CKKS ciphertext holds thousands of values, so one encrypted
 evaluation processes many samples. The default value of `fhe_output` computes each model on encrypted

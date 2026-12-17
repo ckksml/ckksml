@@ -75,14 +75,14 @@ def test_rf_classifier_binary(output, binary_data):
     m.compile(Xtr)
     sim = m.predict(Xte, fhe="simulate")
     Xq = _dequant(m, Xte)
-    assert _agree(sim, m.sklearn_model.predict(Xq)) >= (0.98 if output == "label" else 1.0)
+    assert _agree(sim, m.sklearn_model_.predict(Xq)) >= (0.98 if output == "label" else 1.0)
     assert _agree(m.predict(Xte[:N_EXEC], fhe="execute"), sim[:N_EXEC]) == 1.0
     if output != "label":
         p_sim = m.predict_proba(Xte[:N_EXEC], fhe="simulate")
         p_exe = m.predict_proba(Xte[:N_EXEC], fhe="execute")
         assert np.abs(p_exe - p_sim).max() < 2e-3
         tol = 1e-6 if output != "proba" else 2e-3
-        np.testing.assert_allclose(p_sim, m.sklearn_model.predict_proba(Xq[:N_EXEC]), atol=tol)
+        np.testing.assert_allclose(p_sim, m.sklearn_model_.predict_proba(Xq[:N_EXEC]), atol=tol)
 
 
 @pytest.mark.parametrize("output", ["per_tree", "score", "proba", "label"])
@@ -92,10 +92,10 @@ def test_rf_classifier_multiclass(output, multiclass_data):
     m.compile(Xtr)
     sim = m.predict(Xte, fhe="simulate")
     Xq = _dequant(m, Xte)
-    assert _agree(sim, m.sklearn_model.predict(Xq)) >= (0.95 if output == "label" else 1.0)
+    assert _agree(sim, m.sklearn_model_.predict(Xq)) >= (0.95 if output == "label" else 1.0)
     assert _agree(m.predict(Xte[:N_EXEC], fhe="execute"), sim[:N_EXEC]) == 1.0
     if output in ("per_tree", "score"):
-        np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model.predict_proba(Xq), atol=1e-6)
+        np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model_.predict_proba(Xq), atol=1e-6)
 
 
 @pytest.mark.parametrize("output", ["per_tree", "score"])
@@ -104,7 +104,7 @@ def test_rf_regressor(output, regression_data):
     m = cx.XGBRFRegressor(ckks_params=FAST, n_bits=5, fhe_output=output, n_estimators=4, max_depth=3).fit(Xtr, ytr)
     m.compile(Xtr)
     sim = m.predict(Xte, fhe="simulate")
-    np.testing.assert_allclose(sim, m.sklearn_model.predict(_dequant(m, Xte)), rtol=1e-5, atol=1e-4)
+    np.testing.assert_allclose(sim, m.sklearn_model_.predict(_dequant(m, Xte)), rtol=1e-5, atol=1e-4)
     exe = m.predict(Xte[:N_EXEC], fhe="execute")
     np.testing.assert_allclose(exe, sim[:N_EXEC], rtol=1e-3, atol=1e-2 * np.abs(ytr).max())
     assert m.score(Xte, m.predict(Xte)) == pytest.approx(1.0)
@@ -118,11 +118,11 @@ def test_ranker(output, groups, regression_data):
     m = cx.XGBRanker(ckks_params=FAST, n_bits=5, fhe_output=output, n_estimators=4, max_depth=3).fit(Xtr, rel, **fit_kw)
     m.compile(Xtr)
     sim = m.predict(Xte, fhe="simulate")
-    np.testing.assert_allclose(sim, m.sklearn_model.predict(_dequant(m, Xte)), rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(sim, m.sklearn_model_.predict(_dequant(m, Xte)), rtol=1e-5, atol=1e-5)
     exe = m.predict(Xte[:N_EXEC], fhe="execute")
     np.testing.assert_allclose(exe, sim[:N_EXEC], rtol=1e-3, atol=1e-2 * np.abs(sim).max())
     # the encrypted scores rank the documents of a query as XGBoost does on the quantized inputs
-    ref = m.sklearn_model.predict(_dequant(m, Xte[:20]))
+    ref = m.sklearn_model_.predict(_dequant(m, Xte[:20]))
     assert np.array_equal(np.argsort(-sim[:20], kind="stable"), np.argsort(-ref, kind="stable"))
 
 

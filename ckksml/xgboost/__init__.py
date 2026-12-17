@@ -38,7 +38,7 @@ class XGBClassifier(CKKSClassifierMixin, _TreeBase):
     _kind = "xgb"
 
     def _extract(self, X):
-        return extract_xgboost(self.sklearn_model, "classification", X)
+        return extract_xgboost(self.sklearn_model_, "classification", X)
 
 
 class XGBRegressor(CKKSRegressorMixin, _TreeBase):
@@ -49,7 +49,7 @@ class XGBRegressor(CKKSRegressorMixin, _TreeBase):
     _task = "regression"
 
     def _extract(self, X):
-        return extract_xgboost(self.sklearn_model, "regression", X)
+        return extract_xgboost(self.sklearn_model_, "regression", X)
 
 
 # XGBoost 3.4 deprecated its random forest classes: they are available while the installed XGBoost has them
@@ -86,7 +86,7 @@ class XGBRanker(_TreeBase):
     predict = CKKSRegressorMixin.predict
 
     def _extract(self, X):
-        return extract_xgboost(self.sklearn_model, "regression", X)
+        return extract_xgboost(self.sklearn_model_, "regression", X)
 
 
 __all__ = [name for name in ("XGBClassifier", "XGBRFClassifier", "XGBRFRegressor", "XGBRanker", "XGBRegressor")

@@ -27,7 +27,7 @@ class _GLMBase(CKKSRegressorMixin, BaseCKKSEstimator):
         return True
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if self._link_is_log():
             return build_linear_program(self, X, sk.coef_, sk.intercept_, task="glm", inverse_link="exp")
         # identity link: the linear predictor *is* the prediction, nothing else to evaluate
@@ -46,7 +46,7 @@ class TweedieRegressor(_GLMBase):
     sklearn_model_class = sk_lm.TweedieRegressor
 
     def _link_is_log(self) -> bool:
-        link = self.sklearn_model.link
+        link = self.sklearn_model_.link
         if link == "auto":
-            return self.sklearn_model.power > 0
+            return self.sklearn_model_.power > 0
         return link == "log"

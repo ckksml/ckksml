@@ -42,8 +42,8 @@ from .tree import TREE_EXTRA, _TreeBase
 class _UnsupervisedMixin:
     def fit(self, X, y=None, **fit_params):
         X = to_numpy_2d(X)
-        self.sklearn_model = self.sklearn_model_class(**self.get_sklearn_params())
-        self.sklearn_model.fit(X, **fit_params)
+        self.sklearn_model_ = self.sklearn_model_class(**self.get_sklearn_params())
+        self.sklearn_model_.fit(X, **fit_params)
         self._on_fitted(X)
         return self
 
@@ -51,7 +51,7 @@ class _UnsupervisedMixin:
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return getattr(self.sklearn_model, what)(to_numpy_2d(X))
+            return getattr(self.sklearn_model_, what)(to_numpy_2d(X))
         raw = self._raw_predict(X, fhe)
         return getattr(self.program_.post, what)(self.program_.inner, raw)
 
@@ -88,7 +88,7 @@ class _Outlier(_UnsupervisedMixin, BaseCKKSEstimator):
         return self._run(X, fhe, "score_samples")
 
     def fit_predict(self, X, y=None):
-        return self.fit(X).sklearn_model.predict(to_numpy_2d(X))
+        return self.fit(X).sklearn_model_.predict(to_numpy_2d(X))
 
 
 # ---------------------------------------------------------------------------------- IsolationForest
@@ -113,7 +113,7 @@ class IsolationForest(_Outlier, _TreeBase):
         return _TreeBase.fit(self, X, None, **fit_params)
 
     def _extract(self, X):
-        return extract_isolation_forest(self.sklearn_model)
+        return extract_isolation_forest(self.sklearn_model_)
 
     def _make_program(self, X):
         prog = _TreeBase._make_program(self, X)
@@ -141,7 +141,7 @@ class OneClassSVM(_Outlier):
     _extra_params = {k: v for k, v in KERNEL_EXTRA.items() if not k.startswith("sign")}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         prog = build_kernel_program(self, X, sk.support_vectors_, sk.dual_coef_, sk.intercept_, kernel=sk.kernel,
                                     gamma=float(sk._gamma), degree=int(sk.degree), coef0=float(sk.coef0),
                                     task="regression")
@@ -153,7 +153,7 @@ class SGDOneClassSVM(_Outlier):
     _extra_params = {"fhe_output": "score"}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         off = float(np.ravel(sk.offset_)[0])
         prog = build_linear_program(self, X, np.asarray(sk.coef_)[None, :], [-off], task="regression", output="score")
         return PostProgram(prog, _ScorePost(off, inlier_if_zero=True))
@@ -172,7 +172,7 @@ class EllipticEnvelope(_Outlier):
     _extra_params = {"fhe_output": "score"}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         lam, V = np.linalg.eigh(sk.precision_)
         lam = np.clip(lam, 0.0, None)
         U = V.T
@@ -224,7 +224,7 @@ class _MixtureBase(_UnsupervisedMixin, BaseCKKSEstimator):
     _extra_params = {"fhe_output": "score"}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         d, K = X.shape[1], len(sk.means_)
         U, V, owner = _component_forms(sk, d)
         A = np.zeros((K, len(U)))
@@ -287,7 +287,7 @@ class KernelDensity(_UnsupervisedMixin, BaseCKKSEstimator):
                      "sign_quantile": 1e-3, "sign_eps": None}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if sk.metric not in ("euclidean",):
             raise ValueError("KernelDensity: only metric='euclidean' is supported in FHE")
         data = np.asarray(sk.tree_.data, dtype=np.float64)
@@ -307,7 +307,7 @@ class KernelDensity(_UnsupervisedMixin, BaseCKKSEstimator):
             from .neighbors import _radius_program
 
             log_vol = 0.5 * d * np.log(np.pi) - gammaln(0.5 * d + 1) + d * np.log(h)
-            stub = SimpleNamespace(sklearn_model=SimpleNamespace(weights="uniform", metric="euclidean", p=2,
+            stub = SimpleNamespace(sklearn_model_=SimpleNamespace(weights="uniform", metric="euclidean", p=2,
                                                                   _fit_X=data, _y=w, radius=h),
                                    input_margin=self.input_margin, input_bounds=getattr(self, "input_bounds", None),
                                    clip_inputs=self.clip_inputs,

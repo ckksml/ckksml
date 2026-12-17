@@ -61,14 +61,14 @@ class IsotonicProgram(CKKSProgram):
 
 class IsotonicRegression(CKKSRegressorMixin, BaseCKKSEstimator):
     """Isotonic regression on one feature. FHE: a Chebyshev interpolant of the fitted piecewise-linear
-    function on the calibration interval (error reported by ``fhe_circuit.describe()``)."""
+    function on the calibration interval (error reported by ``fhe_circuit_.describe()``)."""
 
     sklearn_model_class = sk_iso.IsotonicRegression
     _allow_1d = True   # scikit-learn accepts X of shape (n,) for this model
     _extra_params = {"fhe_output": "prediction", "approx_tol": 1e-2, "approx_degree": None, "max_approx_degree": 1007}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         X = np.asarray(X, dtype=np.float64).reshape(len(X), -1)
         if X.shape[1] != 1:
             raise ValueError("IsotonicRegression takes one feature")
@@ -87,7 +87,7 @@ class IsotonicRegression(CKKSRegressorMixin, BaseCKKSEstimator):
         'raise' raises outside [X_min_, X_max_], as scikit-learn; 'clip' extends the end values."""
         if FheMode.validate(fhe) == FheMode.DISABLE:
             return super().predict(X, fhe)
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         x = np.asarray(X, dtype=np.float64).reshape(-1)
         outside = (x < sk.X_min_) | (x > sk.X_max_)
         if sk.out_of_bounds == "raise" and outside.any():

@@ -47,7 +47,7 @@ class _KernelSVCBase(CKKSClassifierMixin, BaseCKKSEstimator):
     _extra_params = KERNEL_EXTRA
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         K = len(sk.classes_)
         if K == 2:
             return build_kernel_program(self, X, sk.support_vectors_, sk.dual_coef_, sk.intercept_,
@@ -63,13 +63,13 @@ class _KernelSVCBase(CKKSClassifierMixin, BaseCKKSEstimator):
                                     ovo_classes=K, **_kernel_args(sk))
 
     def _multiclass(self):
-        return len(self.sklearn_model.classes_) > 2
+        return len(self.sklearn_model_.classes_) > 2
 
     def decision_function(self, X, fhe="disable"):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.decision_function(to_numpy_2d(X))
+            return self.sklearn_model_.decision_function(to_numpy_2d(X))
         dec = self.program_.postprocess_decision(self._raw_predict(X, fhe))
         if self._multiclass() and self.decision_function_shape == "ovr":
             return _ovr_decision_function(dec < 0, -dec, len(self.classes_))
@@ -98,7 +98,7 @@ class _KernelSVRBase(CKKSRegressorMixin, BaseCKKSEstimator):
     _extra_params = KERNEL_EXTRA
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         return build_kernel_program(self, X, sk.support_vectors_, sk.dual_coef_, sk.intercept_, task="regression",
                                     **_kernel_args(sk))
 

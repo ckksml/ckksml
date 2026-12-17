@@ -281,7 +281,7 @@ def build_kernel_program(est, X: np.ndarray, S, C, b, kernel: str, gamma: float,
             R = max(abs(lo), abs(hi), 1e-12)
         else:
             R = float(np.abs(prog.C[0]).sum() * prog.kernel_bound() + abs(prog.b[0]))
-        dec = est.sklearn_model.decision_function(Xc).ravel()
+        dec = est.sklearn_model_.decision_function(Xc).ravel()
         approx["R"] = R
         approx["sign"] = _design_sign(est, np.abs(dec) / R)
     return prog

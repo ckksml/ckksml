@@ -33,7 +33,7 @@ class _LinearRegressorBase(CKKSRegressorMixin, BaseCKKSEstimator):
 
     def _linear_params(self):
         """(W, b) of the fitted model: prediction = X @ W.T + b."""
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         return sk.coef_, sk.intercept_
 
     def _make_program(self, X):
@@ -51,11 +51,11 @@ class _LinearClassifierBase(CKKSClassifierMixin, BaseCKKSEstimator):
 
     def _linear_params(self):
         """(W, b) of the fitted model: decision scores = X @ W.T + b."""
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         return sk.coef_, sk.intercept_
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if self.fhe_output == "proba" and not hasattr(sk, "predict_proba"):
             raise ValueError(f"{type(self).__name__} has no predict_proba; use fhe_output='score' or 'label'")
         W, b = self._linear_params()
@@ -186,7 +186,7 @@ class RANSACRegressor(_LinearRegressorBase):
     sklearn_model_class = sk_lm.RANSACRegressor
 
     def _linear_params(self):
-        inner = self.sklearn_model.estimator_
+        inner = self.sklearn_model_.estimator_
         if not hasattr(inner, "coef_"):
             raise ValueError("RANSACRegressor needs a linear base estimator (with coef_ and intercept_)")
         return inner.coef_, getattr(inner, "intercept_", 0.0)
@@ -209,7 +209,7 @@ class LogisticRegression(_LinearClassifierBase):
     sklearn_model_class = sk_lm.LogisticRegression
 
     def _is_multinomial(self) -> bool:
-        return _logistic_is_multinomial(self.sklearn_model)
+        return _logistic_is_multinomial(self.sklearn_model_)
 
 
 class LogisticRegressionCV(_LinearClassifierBase):
@@ -218,7 +218,7 @@ class LogisticRegressionCV(_LinearClassifierBase):
     sklearn_model_class = sk_lm.LogisticRegressionCV
 
     def _is_multinomial(self) -> bool:
-        return _logistic_is_multinomial(self.sklearn_model)
+        return _logistic_is_multinomial(self.sklearn_model_)
 
 
 class RidgeClassifier(_LinearClassifierBase):
@@ -255,7 +255,7 @@ class SGDClassifier(_LinearClassifierBase):
         return super()._make_program(X)
 
     def predict_proba(self, X, fhe="disable"):
-        if self.sklearn_model.loss == "modified_huber" and FheMode.validate(fhe) != FheMode.DISABLE:
+        if self.sklearn_model_.loss == "modified_huber" and FheMode.validate(fhe) != FheMode.DISABLE:
             raw = self._raw_predict(X, fhe)
             # scikit-learn's modified_huber probability: (clip(score, -1, 1) + 1) / 2
             p = (np.clip(raw, -1, 1) + 1) / 2

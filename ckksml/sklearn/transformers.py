@@ -523,11 +523,11 @@ class PipelineProgram:
 class CKKSTransformerMixin(TransformerMixin):
     def fit(self, X, y=None, **fit_params):
         X = to_numpy_2d(X)
-        self.sklearn_model = self.sklearn_model_class(**self.get_sklearn_params())
+        self.sklearn_model_ = self.sklearn_model_class(**self.get_sklearn_params())
         if y is None:
-            self.sklearn_model.fit(X, **fit_params)
+            self.sklearn_model_.fit(X, **fit_params)
         else:
-            self.sklearn_model.fit(X, y, **fit_params)
+            self.sklearn_model_.fit(X, y, **fit_params)
         self._on_fitted(X)
         return self
 
@@ -535,7 +535,7 @@ class CKKSTransformerMixin(TransformerMixin):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return _dense(self.sklearn_model.transform(to_numpy_2d(X)))
+            return _dense(self.sklearn_model_.transform(to_numpy_2d(X)))
         return self.program_.postprocess_transform(self._raw_predict(X, fhe))
 
     def fit_transform(self, X, y=None, **fit_params):
@@ -546,7 +546,7 @@ class _TransformerBase(CKKSTransformerMixin, BaseCKKSEstimator):
     _extra_params = TRANSFORMER_EXTRA
 
     def _make_program(self, X):
-        if isinstance(self.sklearn_model, EXACT):
+        if isinstance(self.sklearn_model_, EXACT):
             # nothing is approximated: the box only bounds the values, so it is widened as for linear models
             # (fhe_output="score") and inputs moderately outside the calibration range are computed exactly.
             # A transformer that is affine on the calibration range only (e.g. MinMaxScaler(clip=True)) keeps
@@ -560,7 +560,7 @@ class _TransformerBase(CKKSTransformerMixin, BaseCKKSEstimator):
     def _program_on(self, X, margin):
         box = InputBox(X, margin, getattr(self, "input_bounds", None))
         Xc = box.with_center(box.clip(X) if self.clip_inputs else X)
-        fmap = build_map(self.sklearn_model, Xc, np.asarray(box.lo, dtype=np.float64),
+        fmap = build_map(self.sklearn_model_, Xc, np.asarray(box.lo, dtype=np.float64),
                          np.asarray(box.hi, dtype=np.float64), self)
         return TransformProgram(box, self.clip_inputs, fmap)
 
@@ -589,8 +589,8 @@ def _unwrap(est):
     a new scikit-learn estimator with the same parameters (the CKKS parameters belong to the Pipeline)."""
     if not isinstance(est, BaseCKKSEstimator):
         return est
-    if "sklearn_model" in est.__dict__:
-        return est.sklearn_model
+    if "sklearn_model_" in est.__dict__:
+        return est.sklearn_model_
     return est.sklearn_model_class(**est.get_sklearn_params())
 
 
@@ -657,13 +657,13 @@ class Pipeline(BaseCKKSEstimator):
         params = self.get_sklearn_params()
         params["steps"] = [(n, _unwrap(copy.deepcopy(s)) if isinstance(s, BaseCKKSEstimator) else s)
                            for n, s in params["steps"]]
-        self.sklearn_model = sk_pipe.Pipeline(**params)
-        self.sklearn_model.fit(X, y, **fit_params) if y is not None else self.sklearn_model.fit(X, **fit_params)
+        self.sklearn_model_ = sk_pipe.Pipeline(**params)
+        self.sklearn_model_.fit(X, y, **fit_params) if y is not None else self.sklearn_model_.fit(X, **fit_params)
         self._on_fitted(X)
         return self
 
     def _make_program(self, X):
-        steps = [s for _, s in self.sklearn_model.steps if s not in (None, "passthrough")]
+        steps = [s for _, s in self.sklearn_model_.steps if s not in (None, "passthrough")]
         final, transforms = steps[-1], steps[:-1]
         client = []
         while transforms and is_client_side(transforms[0]):
@@ -722,13 +722,13 @@ class Pipeline(BaseCKKSEstimator):
 
     # inference -----------------------------------------------------------------------------
     def _final(self):
-        return self.sklearn_model.steps[-1][1]
+        return self.sklearn_model_.steps[-1][1]
 
     def predict(self, X, fhe="disable"):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.predict(to_numpy_2d(X, allow_nan=self._allow_nan))
+            return self.sklearn_model_.predict(to_numpy_2d(X, allow_nan=self._allow_nan))
         out = self.program_.postprocess_predict(self._raw_predict(X, fhe))
         classes = getattr(self._final(), "classes_", None)
         if classes is not None and not getattr(self.program_, "returns_labels", False):
@@ -738,19 +738,19 @@ class Pipeline(BaseCKKSEstimator):
     def predict_proba(self, X, fhe="disable"):
         fhe = FheMode.validate(fhe)
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.predict_proba(to_numpy_2d(X, allow_nan=self._allow_nan))
+            return self.sklearn_model_.predict_proba(to_numpy_2d(X, allow_nan=self._allow_nan))
         return self.program_.postprocess_proba(self._raw_predict(X, fhe))
 
     def decision_function(self, X, fhe="disable"):
         fhe = FheMode.validate(fhe)
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.decision_function(to_numpy_2d(X, allow_nan=self._allow_nan))
+            return self.sklearn_model_.decision_function(to_numpy_2d(X, allow_nan=self._allow_nan))
         return self.program_.postprocess_decision(self._raw_predict(X, fhe))
 
     def transform(self, X, fhe="disable"):
         fhe = FheMode.validate(fhe)
         if fhe == FheMode.DISABLE:
-            return _dense(self.sklearn_model.transform(to_numpy_2d(X, allow_nan=self._allow_nan)))
+            return _dense(self.sklearn_model_.transform(to_numpy_2d(X, allow_nan=self._allow_nan)))
         return self.program_.postprocess_transform(self._raw_predict(X, fhe))
 
     @property

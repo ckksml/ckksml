@@ -29,7 +29,7 @@ class _LinearNBBase(_LinearClassifierBase):
         return True
 
     def _make_program(self, X):
-        if self.fhe_output == "proba" and len(self.sklearn_model.classes_) < 2:
+        if self.fhe_output == "proba" and len(self.sklearn_model_.classes_) < 2:
             raise ValueError("fhe_output='proba' needs at least two classes")
         return super()._make_program(X)
 
@@ -40,7 +40,7 @@ class MultinomialNB(_LinearNBBase):
     sklearn_model_class = sk_nb.MultinomialNB
 
     def _linear_params(self):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         return sk.feature_log_prob_, sk.class_log_prior_
 
 
@@ -50,7 +50,7 @@ class ComplementNB(_LinearNBBase):
     sklearn_model_class = sk_nb.ComplementNB
 
     def _linear_params(self):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         b = sk.class_log_prior_ if len(sk.classes_) == 1 else np.zeros(len(sk.classes_))
         return sk.feature_log_prob_, b
 
@@ -62,7 +62,7 @@ class BernoulliNB(_LinearNBBase):
     sklearn_model_class = sk_nb.BernoulliNB
 
     def _linear_params(self):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         neg = np.log(1.0 - np.exp(sk.feature_log_prob_))
         return sk.feature_log_prob_ - neg, sk.class_log_prior_ + neg.sum(axis=1)
 
@@ -86,11 +86,11 @@ class CategoricalNB(_LinearNBBase):
     sklearn_model_class = sk_nb.CategoricalNB
 
     def _linear_params(self):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         return np.hstack(sk.feature_log_prob_), sk.class_log_prior_
 
     def _make_program(self, X):
-        tr = OneHot(self.sklearn_model.n_categories_)
+        tr = OneHot(self.sklearn_model_.n_categories_)
         Z = tr(X)
         # one-hot inputs: the box is [0, 1] for every column (categories absent from X must not be clipped to 0)
         Z = np.vstack([Z, np.zeros((1, Z.shape[1])), np.ones((1, Z.shape[1]))])
@@ -108,7 +108,7 @@ class GaussianNB(CKKSClassifierMixin, BaseCKKSEstimator):
                      "sign_eps": None, "sign_tol": CLASSIFIER_EXTRA["sign_tol"]}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         theta, var = sk.theta_, sk.var_
         d = theta.shape[1]
         A = -0.5 / var                                            # coefficients of x_f^2

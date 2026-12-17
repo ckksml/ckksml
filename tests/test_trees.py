@@ -24,7 +24,7 @@ def test_extraction_reproduces_model(cls, kw, binary_data):
     """The flattened leaf/path representation reproduces the original model exactly."""
     Xtr, Xte, ytr, _ = binary_data
     m = cls(n_bits=None, **kw).fit(Xtr, ytr)
-    sk = m.sklearn_model
+    sk = m.sklearn_model_
     if cls is cx.XGBClassifier:
         spec = extract_xgboost(sk, "classification", Xtr)
         ref = sk.predict(Xte, output_margin=True).reshape(len(Xte), -1)
@@ -48,7 +48,7 @@ def test_tree_classifiers_bits(cls, kw, output, binary_data):
     # quantized model == sklearn on the dequantized inputs, exactly (bit comparisons are exact)
     q = m.quantizer_
     Xq = q.dequant(q.quant(m.program_.preprocess(Xte)))
-    assert _agree(sim, m.sklearn_model.predict(Xq)) >= (0.98 if output == "label" else 1.0)
+    assert _agree(sim, m.sklearn_model_.predict(Xq)) >= (0.98 if output == "label" else 1.0)
     exe = m.predict(Xte[:N_EXEC], fhe="execute")
     assert _agree(exe, sim[:N_EXEC]) == 1.0
     if output != "label":
@@ -56,7 +56,7 @@ def test_tree_classifiers_bits(cls, kw, output, binary_data):
         p_exe = m.predict_proba(Xte[:N_EXEC], fhe="execute")
         assert np.abs(p_exe - p_sim).max() < 2e-3
         if output != "proba":
-            np.testing.assert_allclose(p_sim, m.sklearn_model.predict_proba(Xq[:N_EXEC]), atol=1e-6)
+            np.testing.assert_allclose(p_sim, m.sklearn_model_.predict_proba(Xq[:N_EXEC]), atol=1e-6)
 
 
 @pytest.mark.parametrize("cls,kw", [
@@ -72,7 +72,7 @@ def test_tree_regressors_bits(cls, kw, output, regression_data):
     q = m.quantizer_
     Xq = q.dequant(q.quant(m.program_.preprocess(Xte)))
     sim = m.predict(Xte, fhe="simulate")
-    np.testing.assert_allclose(sim, m.sklearn_model.predict(Xq), rtol=1e-5, atol=1e-4)
+    np.testing.assert_allclose(sim, m.sklearn_model_.predict(Xq), rtol=1e-5, atol=1e-4)
     exe = m.predict(Xte[:N_EXEC], fhe="execute")
     np.testing.assert_allclose(exe, sim[:N_EXEC], rtol=1e-3, atol=1e-2 * np.abs(ytr).max())
 
@@ -96,7 +96,7 @@ def test_float_mode_sign(binary_data):
                                   random_state=0).fit(Xtr, ytr)
     m.compile(Xtr)
     sim = m.predict(Xte, fhe="simulate")
-    assert _agree(sim, m.sklearn_model.predict(m.program_.preprocess(Xte))) >= 0.97
+    assert _agree(sim, m.sklearn_model_.predict(m.program_.preprocess(Xte))) >= 0.97
     assert _agree(m.predict(Xte[:6], fhe="execute"), sim[:6]) == 1.0
 
 def test_clipping_never_changes_a_tree(binary_data):
@@ -114,6 +114,6 @@ def test_clipping_never_changes_a_tree(binary_data):
     with warnings.catch_warnings():
         warnings.simplefilter("error", CKKSInputRangeWarning)
         sim = m.predict(X, fhe="simulate")
-    sk = m.sklearn_model
+    sk = m.sklearn_model_
     np.testing.assert_array_equal(sk.predict(X), sk.predict(np.clip(X, m.program_.box.lo, m.program_.box.hi)))
     np.testing.assert_array_equal(sim[4:], sk.predict(X[4:]))

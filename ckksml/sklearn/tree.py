@@ -38,13 +38,13 @@ class _TreeBase(BaseCKKSEstimator):
         else:
             X_train = X
             self.quantizer_ = None
-        self.sklearn_model = self.sklearn_model_class(**self.get_sklearn_params())
-        self.sklearn_model.fit(X_train, y, **fit_params)
+        self.sklearn_model_ = self.sklearn_model_class(**self.get_sklearn_params())
+        self.sklearn_model_.fit(X_train, y, **fit_params)
         self._on_fitted(X)
         return self
 
     def _extract(self, X):
-        return extract_sklearn(self.sklearn_model, self._kind, self._task)
+        return extract_sklearn(self.sklearn_model_, self._kind, self._task)
 
     def _make_program(self, X):
         quantizer = None

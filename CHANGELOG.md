@@ -23,8 +23,11 @@ First release.
   random forest, no `predict_proba` on `SVC(probability=False)`). `predict_log_proba`, `fit_transform` and
   `fit_predict` follow the encrypted methods; `apply`, `staged_predict`, `kneighbors`, `inverse_transform`,
   `get_feature_names_out`, `partial_fit` and the unsupervised `score` run in the clear. The estimator tags
-  are those of the wrapped model, and scikit-learn's `check_estimator` passes except for the public
-  attributes `sklearn_model` and `fhe_circuit`.
+  are those of the wrapped model, and scikit-learn's `check_estimator` passes.
+- Attributes follow scikit-learn's conventions: what `fit` and `compile` create ends with an underscore
+  (`sklearn_model_`, the fitted scikit-learn model, and `fhe_circuit_`, the compiled circuit), and fitting on a
+  DataFrame records `feature_names_in_`, with scikit-learn's warning and error when later inputs have no
+  names or different ones.
 - Inputs follow scikit-learn's rules: 1D arrays (except for `IsotonicRegression`), sparse matrices and
   complex values are refused with scikit-learn's messages, and an unfitted model raises `NotFittedError`.
 - Compiled estimators can be pickled (pickle, joblib); the OpenFHE context is rebuilt, with new keys, at the

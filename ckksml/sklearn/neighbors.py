@@ -215,7 +215,7 @@ class KNeighborsClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
     }
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if sk.weights != "uniform":
             raise ValueError("Only weights='uniform' is supported in FHE")
         if not (sk.metric in ("euclidean",) or (sk.metric == "minkowski" and sk.p == 2)):
@@ -295,7 +295,7 @@ class NearestCentroid(_LinearClassifierBase):
     _extra_params = {k: v for k, v in CLASSIFIER_EXTRA.items() if k not in ("approx_tol", "approx_degree")}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if sk.metric not in ("euclidean",):
             raise ValueError("Only metric='euclidean' is supported in FHE")
         k = len(sk.classes_)
@@ -316,12 +316,12 @@ class NearestCentroid(_LinearClassifierBase):
         return PostProgram(prog, _CentroidPost(k, uniform))
 
     def _linear_params(self):
-        c = np.asarray(self.sklearn_model.centroids_, dtype=np.float64)
+        c = np.asarray(self.sklearn_model_.centroids_, dtype=np.float64)
         return 2.0 * c, -(c ** 2).sum(axis=1)
 
     def _discriminant_params(self):
         """Linear part of scikit-learn's discriminant -||(x - c_k) / s||^2 + 2 log p_k."""
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if np.any(np.asarray(sk.class_prior_) <= 0):
             raise ValueError("NearestCentroid with a zero prior is not supported in FHE")
         s = np.asarray(sk.within_class_std_dev_, dtype=np.float64)
@@ -350,7 +350,7 @@ class KNeighborsRegressor(CKKSRegressorMixin, BaseCKKSEstimator):
     }
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if sk.weights != "uniform":
             raise ValueError("Only weights='uniform' is supported in FHE")
         if not (sk.metric in ("euclidean",) or (sk.metric == "minkowski" and sk.p == 2)):
@@ -430,7 +430,7 @@ def _radius_program(est, X, task):
     from ..programs.kernel import build_kernel_program
     from .meta import PostProgram
 
-    sk = est.sklearn_model
+    sk = est.sklearn_model_
     if sk.weights != "uniform":
         raise ValueError("Only weights='uniform' is supported in FHE")
     if not (sk.metric in ("euclidean",) or (sk.metric == "minkowski" and sk.p == 2)):
@@ -492,7 +492,7 @@ class RadiusNeighborsClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
         idx = np.asarray(self.program_.postprocess_predict(self._raw_predict(X, fhe)))
         y = np.asarray(self.classes_)[np.maximum(idx, 0)].copy()
         if (idx < 0).any():                      # outlier label outside the classes (scikit-learn returns it)
-            y[idx < 0] = np.atleast_1d(self.sklearn_model.outlier_label_)[0]
+            y[idx < 0] = np.atleast_1d(self.sklearn_model_.outlier_label_)[0]
         return y
 
 

@@ -136,7 +136,7 @@ def test_added_methods(data):
     model = cs.LogisticRegression(ckks_params=FAST).fit(X, y)
     model.compile(X)
     np.testing.assert_allclose(model.predict_log_proba(X[:4], fhe="simulate"),
-                               model.sklearn_model.predict_log_proba(X[:4]), atol=1e-3)
+                               model.sklearn_model_.predict_log_proba(X[:4]), atol=1e-3)
     assert cs.KMeans(3, n_init=1, random_state=0).fit_transform(X).shape == (len(X), 3)
     forest = cs.RandomForestClassifier(n_estimators=2, max_depth=2, random_state=0).fit(X, y)
     assert forest.apply(X[:3]).shape == (3, 2)
@@ -164,6 +164,23 @@ def test_input_errors(data):
 def test_sklearn_estimator_checks(make):
     from sklearn.utils.estimator_checks import check_estimator
 
-    check_estimator(make(), expected_failed_checks={
-        "check_dont_overwrite_parameters": "sklearn_model and fhe_circuit are public by design",
-    })
+    check_estimator(make(), on_skip=None)
+
+
+def test_feature_names_as_in_sklearn(data):
+    import pandas as pd
+
+    X, y = data
+    df = pd.DataFrame(X, columns=[f"f{i}" for i in range(X.shape[1])])
+    model = cs.LogisticRegression(ckks_params=FAST).fit(df, y)
+    assert list(model.feature_names_in_) == list(df.columns)
+    model.compile(df)
+    np.testing.assert_array_equal(model.predict(df[:8], fhe="simulate"), model.predict(df[:8]))
+    with pytest.warns(UserWarning, match="does not have valid feature names"):
+        model.predict(X[:2])
+    with pytest.raises(ValueError, match="feature names should match"):
+        model.predict(df[df.columns[::-1]][:2])
+    plain = cs.LogisticRegression(ckks_params=FAST).fit(X, y)
+    assert not hasattr(plain, "feature_names_in_")
+    with pytest.warns(UserWarning, match="fitted without feature names"):
+        plain.predict(df[:2])

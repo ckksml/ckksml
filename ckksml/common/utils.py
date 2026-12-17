@@ -51,7 +51,7 @@ def chunks(n: int, size: int):
 
 class ClearModelTags:
     """Estimator tags for the clear models that are not scikit-learn estimators (trained PyTorch modules held as
-    ``sklearn_model``), which scikit-learn reads in ``check_is_fitted`` and ``get_tags``."""
+    ``sklearn_model_``), which scikit-learn reads in ``check_is_fitted`` and ``get_tags``."""
 
     def __sklearn_tags__(self):
         from sklearn.base import BaseEstimator

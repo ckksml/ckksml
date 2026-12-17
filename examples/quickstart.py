@@ -20,7 +20,7 @@ X_train, X_test = scaler.transform(X_train), scaler.transform(X_test)
 
 model = LogisticRegression().fit(X_train, y_train)
 model.compile(X_train)  # calibration range and CKKS parameters (128-bit security by default)
-params = model.fhe_circuit.describe()
+params = model.fhe_circuit_.describe()
 print(f"ring dimension {params['ring_dim']}, multiplicative depth {params['multiplicative_depth']}, "
       f"scaling factor 2^{params['scaling_mod_size']}")
 

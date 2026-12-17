@@ -12,7 +12,7 @@ N = 20   # samples per encrypted request
 
 
 def _check_secure(model):
-    d = model.fhe_circuit.describe()
+    d = model.fhe_circuit_.describe()
     assert d["security_level"] == "128_classic"
     assert d["ring_dim"] >= 1 << 13
 

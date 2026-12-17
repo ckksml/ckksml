@@ -84,30 +84,30 @@ if hasattr(cs, "PassiveAggressiveClassifier"):  # removed in scikit-learn 1.10
 @pytest.mark.parametrize("cls,kw", LINEAR_REGRESSORS, ids=lambda v: getattr(v, "__name__", ""))
 def test_linear_regressors_exact(cls, kw, data):
     m, Xte = _fit_compile(cls, kw, data["reg"])
-    ref = m.sklearn_model.predict(Xte)
+    ref = m.sklearn_model_.predict(Xte)
     np.testing.assert_allclose(m.predict(Xte, fhe="simulate"), ref, rtol=1e-9, atol=1e-7)
 
 
 @pytest.mark.parametrize("cls,kw", MULTITASK, ids=lambda v: getattr(v, "__name__", ""))
 def test_multitask_exact(cls, kw, data):
     m, Xte = _fit_compile(cls, kw, data["multitask"])
-    np.testing.assert_allclose(m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte), rtol=1e-9, atol=1e-7)
+    np.testing.assert_allclose(m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte), rtol=1e-9, atol=1e-7)
 
 
 @pytest.mark.parametrize("cls,kw,kind", LINEAR_CLASSIFIERS, ids=lambda v: getattr(v, "__name__", str(v)))
 def test_linear_classifiers_exact(cls, kw, kind, data):
     m, Xte = _fit_compile(cls, kw, data[kind])
-    assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte))
-    if hasattr(m.sklearn_model, "predict_proba"):
-        np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model.predict_proba(Xte),
+    assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte))
+    if hasattr(m.sklearn_model_, "predict_proba"):
+        np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model_.predict_proba(Xte),
                                    rtol=1e-6, atol=1e-9)
-    if hasattr(m.sklearn_model, "decision_function"):
-        if cls is cs.NearestCentroid and len(m.sklearn_model.classes_) > 2:
+    if hasattr(m.sklearn_model_, "decision_function"):
+        if cls is cs.NearestCentroid and len(m.sklearn_model_.classes_) > 2:
             # scikit-learn adds -||x / s||^2 to every class score: refused in FHE, not approximated
             with pytest.raises(ValueError, match="decision_function"):
                 m.decision_function(Xte, fhe="simulate")
             return
-        np.testing.assert_allclose(m.decision_function(Xte, fhe="simulate"), m.sklearn_model.decision_function(Xte),
+        np.testing.assert_allclose(m.decision_function(Xte, fhe="simulate"), m.sklearn_model_.decision_function(Xte),
                                    rtol=1e-9, atol=1e-7)
 
 
@@ -115,21 +115,21 @@ def test_nearest_centroid_priors_and_binary(data):
     """Non-uniform priors change predict, and the binary decision_function is exact."""
     Xtr, Xte, ytr, _ = data["multiclass"]
     m, _ = _fit_compile(cs.NearestCentroid, {"priors": [0.6, 0.3, 0.1]}, data["multiclass"])
-    assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte))
-    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model.predict_proba(Xte), atol=1e-9)
+    assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte))
+    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model_.predict_proba(Xte), atol=1e-9)
     m, Xte = _fit_compile(cs.NearestCentroid, {}, data["binary"])
-    np.testing.assert_allclose(m.decision_function(Xte, fhe="simulate"), m.sklearn_model.decision_function(Xte),
+    np.testing.assert_allclose(m.decision_function(Xte, fhe="simulate"), m.sklearn_model_.decision_function(Xte),
                                rtol=1e-9, atol=1e-7)
 
 
 def test_nearest_centroid_label(data):
     m, Xte = _fit_compile(cs.NearestCentroid, {"fhe_output": "label"}, data["iris"])
-    assert (m.predict(Xte, fhe="simulate") == m.sklearn_model.predict(Xte)).mean() >= 0.97
+    assert (m.predict(Xte, fhe="simulate") == m.sklearn_model_.predict(Xte)).mean() >= 0.97
 
 
 def test_lda_proba_in_fhe(data):
     m, Xte = _fit_compile(cs.LinearDiscriminantAnalysis, {"fhe_output": "proba"}, data["binary"])
-    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model.predict_proba(Xte), atol=5e-3)
+    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model_.predict_proba(Xte), atol=5e-3)
 
 
 # ---------------------------------------------------------------------------------- exact quadratic programs
@@ -140,17 +140,17 @@ def test_lda_proba_in_fhe(data):
 def test_quadratic_exact(cls, kind, data):
     kw = {"reg_param": 0.1} if cls is cs.QuadraticDiscriminantAnalysis else {}
     m, Xte = _fit_compile(cls, kw, data[kind])
-    assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte))
-    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model.predict_proba(Xte),
+    assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte))
+    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model_.predict_proba(Xte),
                                rtol=1e-6, atol=1e-9)
-    if hasattr(m.sklearn_model, "decision_function"):
-        np.testing.assert_allclose(m.decision_function(Xte, fhe="simulate"), m.sklearn_model.decision_function(Xte),
+    if hasattr(m.sklearn_model_, "decision_function"):
+        np.testing.assert_allclose(m.decision_function(Xte, fhe="simulate"), m.sklearn_model_.decision_function(Xte),
                                    rtol=1e-8, atol=1e-6)
 
 
 def test_quadratic_label(data):
     m, Xte = _fit_compile(cs.GaussianNB, {"fhe_output": "label"}, data["iris"])
-    assert (m.predict(Xte, fhe="simulate") == m.sklearn_model.predict(Xte)).mean() >= 0.97
+    assert (m.predict(Xte, fhe="simulate") == m.sklearn_model_.predict(Xte)).mean() >= 0.97
 
 
 # ---------------------------------------------------------------------------------- kernels
@@ -165,10 +165,10 @@ KERNEL_CASES = [
 @pytest.mark.parametrize("cls,kw,kind", KERNEL_CASES, ids=lambda v: getattr(v, "__name__", str(v)))
 def test_kernel_classifiers(cls, kw, kind, data):
     m, Xte = _fit_compile(cls, kw, data[kind])
-    dec, ref = m.decision_function(Xte, fhe="simulate"), m.sklearn_model.decision_function(Xte)
+    dec, ref = m.decision_function(Xte, fhe="simulate"), m.sklearn_model_.decision_function(Xte)
     exact = kw["kernel"] in ("linear", "poly")
     np.testing.assert_allclose(dec, ref, atol=1e-7 if exact else 2e-3, rtol=1e-7 if exact else 0)
-    agree = (m.predict(Xte, fhe="simulate") == m.sklearn_model.predict(Xte)).mean()
+    agree = (m.predict(Xte, fhe="simulate") == m.sklearn_model_.predict(Xte)).mean()
     assert agree == 1.0 if exact else agree >= 0.97
 
 
@@ -182,13 +182,13 @@ def test_kernel_regressors(cls, kw, data):
         Xtr, ytr = Xtr[:120], ytr[:120]
     m, Xte = _fit_compile(cls, kw, (Xtr, Xte, ytr, yte))
     exact = kw.get("kernel", "linear") in ("linear", "poly", "polynomial")
-    np.testing.assert_allclose(m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte),
+    np.testing.assert_allclose(m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte),
                                rtol=1e-7 if exact else 0, atol=1e-6 if exact else 2e-3)
 
 
 def test_kernel_label(data):
     m, Xte = _fit_compile(cs.SVC, {"kernel": "rbf", "fhe_output": "label"}, data["small"])
-    assert (m.predict(Xte, fhe="simulate") == m.sklearn_model.predict(Xte)).mean() >= 0.97
+    assert (m.predict(Xte, fhe="simulate") == m.sklearn_model_.predict(Xte)).mean() >= 0.97
 
 
 # ---------------------------------------------------------------------------------- scikit-learn MLP
@@ -196,18 +196,18 @@ def test_kernel_label(data):
 def test_mlp_classifier(activation, data):
     kw = {"hidden_layer_sizes": (8,), "activation": activation, "max_iter": 400, "random_state": 0}
     m, Xte = _fit_compile(cs.MLPClassifier, kw, data["binary"])
-    agree = (m.predict(Xte, fhe="simulate") == m.sklearn_model.predict(Xte)).mean()
+    agree = (m.predict(Xte, fhe="simulate") == m.sklearn_model_.predict(Xte)).mean()
     assert agree >= (1.0 if activation == "identity" else 0.97)
-    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model.predict_proba(Xte), atol=0.05)
+    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model_.predict_proba(Xte), atol=0.05)
 
 
 def test_mlp_multiclass_and_regressor(data):
     m, Xte = _fit_compile(cs.MLPClassifier, {"hidden_layer_sizes": (6,), "activation": "tanh", "max_iter": 500,
                                              "random_state": 0}, data["iris"])
-    assert (m.predict(Xte, fhe="simulate") == m.sklearn_model.predict(Xte)).mean() >= 0.97
+    assert (m.predict(Xte, fhe="simulate") == m.sklearn_model_.predict(Xte)).mean() >= 0.97
     m, Xte = _fit_compile(cs.MLPRegressor, {"hidden_layer_sizes": (8,), "activation": "tanh", "max_iter": 800,
                                             "random_state": 0}, data["reg"])
-    ref = m.sklearn_model.predict(Xte)
+    ref = m.sklearn_model_.predict(Xte)
     assert np.abs(m.predict(Xte, fhe="simulate") - ref).max() <= 0.02 * np.abs(ref).max()
 
 
@@ -230,12 +230,12 @@ def test_tree_ensembles_exact(cls, kw, kind, data):
     m, Xte = _fit_compile(cls, kw, data[kind])
     q = m.quantizer_
     Xq = q.dequant(q.quant(Xte))                       # what the encrypted program sees
-    sim, ref = m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xq)
+    sim, ref = m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xq)
     if kind == "reg":
         np.testing.assert_allclose(sim, ref, rtol=1e-6, atol=1e-6)
     else:
         assert np.array_equal(sim, ref)
-        np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model.predict_proba(Xq),
+        np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model_.predict_proba(Xq),
                                    atol=1e-6)
 
 
@@ -305,8 +305,8 @@ def test_packed_mlp_two_layers(activation, data):
     m, Xte = _fit_compile(cs.MLPClassifier, kw, data["iris"])
     assert m.program_.describe()["model"] == "mlp:neuron-packed"
     p_packed = m.predict_proba(Xte, fhe="simulate")
-    assert (m.predict(Xte, fhe="simulate") == m.sklearn_model.predict(Xte)).mean() >= 0.97
-    np.testing.assert_allclose(p_packed, m.sklearn_model.predict_proba(Xte), atol=0.05)
+    assert (m.predict(Xte, fhe="simulate") == m.sklearn_model_.predict(Xte)).mean() >= 0.97
+    np.testing.assert_allclose(p_packed, m.sklearn_model_.predict_proba(Xte), atol=0.05)
     f, _ = _fit_compile(cs.MLPClassifier, {**kw, "packing": "feature"}, data["iris"])
     np.testing.assert_allclose(p_packed, f.predict_proba(Xte, fhe="simulate"), atol=0.05)
 
@@ -314,7 +314,7 @@ def test_packed_mlp_two_layers(activation, data):
 def test_packed_mlp_regressor_and_execute(data):
     m, Xte = _fit_compile(cs.MLPRegressor, {"hidden_layer_sizes": (12,), "max_iter": 800, "random_state": 0},
                           data["reg"])
-    ref = m.sklearn_model.predict(Xte)
+    ref = m.sklearn_model_.predict(Xte)
     sim = m.predict(Xte, fhe="simulate")
     assert np.abs(sim - ref).max() <= 0.02 * np.abs(ref).max()
     exe = m.predict(Xte[:8], fhe="execute")
@@ -329,7 +329,7 @@ def test_packed_torch_network_poly2(data):
                                module__activation_function=Poly2, max_epochs=30, random_state=0,
                                packing="neuron", ckks_params=FAST).fit(Xtr, ytr)
     m.compile(np.vstack([Xtr, Xte]))
-    ref = m.sklearn_model.decision_function(Xte)
+    ref = m.sklearn_model_.decision_function(Xte)
     np.testing.assert_allclose(m.decision_function(Xte, fhe="simulate"), ref, rtol=1e-6, atol=1e-6 * np.abs(ref).max())
     assert np.array_equal(m.predict(Xte[:6], fhe="execute"), m.predict(Xte[:6], fhe="simulate"))
 
@@ -343,9 +343,9 @@ def test_categorical_nb_exact():
     Xtr, Xte, ytr, _yte = X[:220], X[220:], y[:220], y[220:]
     m = cs.CategoricalNB(ckks_params=FAST).fit(Xtr, ytr)
     m.compile(Xtr)
-    assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte))
-    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model.predict_proba(Xte), rtol=1e-6)
-    assert np.array_equal(m.predict(Xte[:8], fhe="execute"), m.sklearn_model.predict(Xte[:8]))
+    assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte))
+    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model_.predict_proba(Xte), rtol=1e-6)
+    assert np.array_equal(m.predict(Xte[:8], fhe="execute"), m.sklearn_model_.predict(Xte[:8]))
 
 
 @pytest.mark.parametrize("kernel", ["rbf", "rbf_ard", "dot", "rbf_white"])
@@ -359,7 +359,7 @@ def test_gaussian_process_mean(kernel, data):
             "rbf_white": K.ConstantKernel(1.0) * K.RBF(3.0) + K.WhiteKernel(0.5)}[kernel]
     m, Xte = _fit_compile(cs.GaussianProcessRegressor, {"kernel": kern, "normalize_y": True, "random_state": 0},
                           (Xtr, Xte, ytr, yte))
-    ref = m.sklearn_model.predict(Xte)
+    ref = m.sklearn_model_.predict(Xte)
     tol = 1e-7 * np.abs(ref).max() if kernel == "dot" else 2e-3 * np.abs(ref).max()
     np.testing.assert_allclose(m.predict(Xte, fhe="simulate"), ref, atol=tol)
     if kernel == "rbf_ard":
@@ -371,7 +371,7 @@ def test_kneighbors_regressor(data):
     Xtr, Xte, ytr, yte = data["reg"]
     Xtr, ytr = Xtr[:40], ytr[:40]
     m, Xte = _fit_compile(cs.KNeighborsRegressor, {"n_neighbors": 5}, (Xtr, Xte[:20], ytr, yte[:20]))
-    ref = m.sklearn_model.predict(Xte)
+    ref = m.sklearn_model_.predict(Xte)
     sim = m.predict(Xte, fhe="simulate")
     assert np.abs(sim - ref).max() <= 2e-3 * np.abs(ytr - ytr.mean()).max()
 
@@ -384,7 +384,7 @@ def test_gaussian_process_classifier(data):
                           (Xtr[:120], Xte, ytr[:120], yte))
     dec = m.decision_function(Xte, fhe="simulate")
     np.testing.assert_allclose(dec, m.decision_function(Xte), atol=2e-3)
-    assert (m.predict(Xte, fhe="simulate") == m.sklearn_model.predict(Xte)).mean() >= 0.97
+    assert (m.predict(Xte, fhe="simulate") == m.sklearn_model_.predict(Xte)).mean() >= 0.97
 
 
 # ---------------------------------------------------------------- radius neighbours, label propagation, isotonic
@@ -398,9 +398,9 @@ def test_radius_neighbors_classifier(iris_data):
     Xtr, Xte, ytr, _ = iris_data
     m = _fit_compile_xy(cs.RadiusNeighborsClassifier, {"radius": 1.5, "outlier_label": "most_frequent"}, Xtr, Xte, ytr)
     sim = m.predict(Xte, fhe="simulate")
-    ref = m.sklearn_model.predict(Xte)
+    ref = m.sklearn_model_.predict(Xte)
     assert (sim == ref).mean() >= 0.97
-    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model.predict_proba(Xte), atol=0.05)
+    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model_.predict_proba(Xte), atol=0.05)
     assert np.array_equal(m.predict(Xte[:6], fhe="execute"), sim[:6])
 
 
@@ -408,7 +408,7 @@ def test_radius_neighbors_regressor():
     Xtr, Xte, ytr, _ = diabetes_split()
     Xtr, ytr, Xte = Xtr[:60], ytr[:60], Xte[:30]
     m = _fit_compile_xy(cs.RadiusNeighborsRegressor, {"radius": 3.0}, Xtr, Xte, ytr)
-    sim, ref = m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte)
+    sim, ref = m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte)
     ok = ~np.isnan(ref)
     assert np.array_equal(np.isnan(sim), np.isnan(ref))
     close = np.abs(sim[ok] - ref[ok]) <= 2e-3 * np.abs(ytr - ytr.mean()).max()
@@ -421,8 +421,8 @@ def test_label_propagation(cls, iris_data):
     y = ytr.copy()
     y[::3] = -1                                      # unlabeled points
     m = _fit_compile_xy(cls, {"gamma": 1.0}, Xtr, Xte, y)
-    assert (m.predict(Xte, fhe="simulate") == m.sklearn_model.predict(Xte)).mean() >= 0.97
-    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model.predict_proba(Xte), atol=0.02)
+    assert (m.predict(Xte, fhe="simulate") == m.sklearn_model_.predict(Xte)).mean() >= 0.97
+    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model_.predict_proba(Xte), atol=0.02)
 
 
 def test_isotonic_regression():
@@ -431,7 +431,7 @@ def test_isotonic_regression():
     y = np.tanh(x) + 0.2 * rng.normal(size=300)
     Xtr, Xte = x[:240, None], x[240:, None]
     m = _fit_compile_xy(cs.IsotonicRegression, {"out_of_bounds": "clip"}, Xtr, Xte, y[:240], calib=Xtr)
-    err = m.fhe_circuit.describe()["max_error"]
-    sim, ref = m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte)
+    err = m.fhe_circuit_.describe()["max_error"]
+    sim, ref = m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte)
     assert np.abs(sim - ref).max() <= err * 1.01 + 1e-9
     np.testing.assert_allclose(m.predict(Xte[:8], fhe="execute"), sim[:8], atol=1e-3)

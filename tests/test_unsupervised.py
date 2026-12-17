@@ -136,7 +136,7 @@ def test_clustering(cls, kw, iris_data):
     Xtr, Xte, _, _ = iris_data
     m = compiled(cls(**kw, ckks_params=FAST).fit(Xtr), Xtr, Xte)
     assert np.array_equal(m.predict(Xte, fhe="simulate"), m.predict(Xte))
-    if hasattr(m.sklearn_model, "transform"):
+    if hasattr(m.sklearn_model_, "transform"):
         np.testing.assert_allclose(m.transform(Xte, fhe="simulate"), m.transform(Xte), rtol=1e-7, atol=1e-7)
 
 
@@ -182,9 +182,9 @@ def test_isolation_forest(iris_data):
     m = compiled(cs.IsolationForest(n_estimators=10, random_state=0, ckks_params=FAST).fit(Xtr), Xtr, Xte)
     q = m.quantizer_
     Xq = q.dequant(q.quant(Xte))
-    np.testing.assert_allclose(m.decision_function(Xte, fhe="simulate"), m.sklearn_model.decision_function(Xq),
+    np.testing.assert_allclose(m.decision_function(Xte, fhe="simulate"), m.sklearn_model_.decision_function(Xq),
                                rtol=1e-7, atol=1e-9)
-    assert np.array_equal(m.predict(Xte[:6], fhe="execute"), m.sklearn_model.predict(Xq[:6]))
+    assert np.array_equal(m.predict(Xte[:6], fhe="execute"), m.sklearn_model_.predict(Xq[:6]))
 
 
 def test_kernel_density(iris_data):
@@ -203,7 +203,7 @@ def test_random_trees_embedding(iris_data):
                  Xtr, Xte)
     q = m.quantizer_
     Xq = q.dequant(q.quant(Xte))
-    ref = m.sklearn_model.transform(Xq).toarray()
+    ref = m.sklearn_model_.transform(Xq).toarray()
     assert np.array_equal(m.transform(Xte, fhe="simulate"), ref)
     assert np.array_equal(m.transform(Xte[:6], fhe="execute"), ref[:6])
 

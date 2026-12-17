@@ -40,7 +40,7 @@ REGRESSORS = [
 def test_meta_regressors(cls, kw, reg):
     Xtr, Xte, ytr, _ = reg
     m = fc(cls, kw, Xtr, Xte, ytr)
-    np.testing.assert_allclose(m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte), rtol=1e-9, atol=1e-7)
+    np.testing.assert_allclose(m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte), rtol=1e-9, atol=1e-7)
 
 
 def test_multioutput_and_chain(reg):
@@ -49,7 +49,7 @@ def test_multioutput_and_chain(reg):
     for cls, kw in ((cs.MultiOutputRegressor, {"estimator": lm.Ridge()}),
                     (cs.RegressorChain, {CHAIN_BASE: lm.Ridge(), "order": [2, 0, 1]})):
         m = fc(cls, kw, Xtr, Xte, Y)
-        np.testing.assert_allclose(m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte), rtol=1e-9, atol=1e-6)
+        np.testing.assert_allclose(m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte), rtol=1e-9, atol=1e-6)
 
 
 CLASSIFIERS = [
@@ -79,7 +79,7 @@ CLASSIFIERS = [
 def test_meta_classifiers(cls, kw, kind, binary_data, multiclass_data, iris_data):
     Xtr, Xte, ytr, _ = {"binary": binary_data, "multiclass": multiclass_data, "iris": iris_data}[kind]
     m = fc(cls, kw, Xtr, Xte, ytr)
-    sk = m.sklearn_model
+    sk = m.sklearn_model_
     assert np.array_equal(m.predict(Xte, fhe="simulate"), sk.predict(Xte))
     soft = not (cls is cs.VotingClassifier and kw["voting"] == "hard")
     if soft and hasattr(sk, "predict_proba"):
@@ -105,7 +105,7 @@ def test_meta_execute_and_deploy(multiclass_data, tmp_path):
     client = FHEModelClient(tmp_path / "dep", key_dir=tmp_path / "keys")
     client.generate_private_and_evaluation_keys()
     out = FHEModelServer(tmp_path / "dep").run(client.encrypt_serialize(X), client.get_serialized_evaluation_keys())
-    assert np.array_equal(client.predict(out), m.sklearn_model.predict(X))
+    assert np.array_equal(client.predict(out), m.sklearn_model_.predict(X))
 
 
 # ---------------------------------------------------------------------------------- tree meta-estimators
@@ -137,7 +137,7 @@ def test_tree_meta_exact(cls, kw, kind, binary_data, multiclass_data, reg):
     m = fc(cls, kw, Xtr, Xte, ytr)
     q = m.quantizer_
     Xq = q.dequant(q.quant(Xte))
-    sk = m.sklearn_model
+    sk = m.sklearn_model_
     sim = m.predict(Xte, fhe="simulate")
     if kind == "reg":
         np.testing.assert_allclose(sim, sk.predict(Xq), rtol=1e-6, atol=1e-6)
@@ -151,7 +151,7 @@ def test_tree_meta_exact(cls, kw, kind, binary_data, multiclass_data, reg):
 def test_bagging_linear_regressor(reg):
     Xtr, Xte, ytr, _ = reg
     m = fc(cs.BaggingRegressor, {"estimator": lm.Ridge(), "random_state": 0, "max_features": 0.7}, Xtr, Xte, ytr)
-    np.testing.assert_allclose(m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte), rtol=1e-9, atol=1e-7)
+    np.testing.assert_allclose(m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte), rtol=1e-9, atol=1e-7)
 
 
 def test_adaboost_execute(binary_data, reg):
@@ -173,7 +173,7 @@ def _multilabel(X, seed=0):
 def test_output_code(multiclass_data):
     Xtr, Xte, ytr, _ = multiclass_data
     m = fc(cs.OutputCodeClassifier, {"estimator": LinearSVC(), "code_size": 2.0, "random_state": 0}, Xtr, Xte, ytr)
-    assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte))
+    assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte))
 
 
 def test_multioutput_classifier_and_chain(binary_data, tmp_path):
@@ -182,19 +182,19 @@ def test_multioutput_classifier_and_chain(binary_data, tmp_path):
     Xtr, Xte, _, _ = binary_data
     Ytr, _Yte = _multilabel(Xtr), _multilabel(Xte)
     m = fc(cs.MultiOutputClassifier, {"estimator": lm.LogisticRegression(max_iter=500)}, Xtr, Xte, Ytr)
-    assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte))
-    for a, b in zip(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model.predict_proba(Xte)):
+    assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte))
+    for a, b in zip(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model_.predict_proba(Xte)):
         np.testing.assert_allclose(a, b, rtol=1e-6, atol=1e-9)
     c = fc(cs.ClassifierChain, {CHAIN_BASE: lm.LogisticRegression(max_iter=500), "order": [1, 2, 0]},
            Xtr, Xte, Ytr)
-    assert (c.predict(Xte, fhe="simulate") == c.sklearn_model.predict(Xte)).mean() >= 0.98
+    assert (c.predict(Xte, fhe="simulate") == c.sklearn_model_.predict(Xte)).mean() >= 0.98
     X = Xte[:6]
     assert np.array_equal(c.predict(X, fhe="execute"), c.predict(X, fhe="simulate"))
     FHEModelDev(tmp_path / "dep", m).save()
     client = FHEModelClient(tmp_path / "dep", key_dir=tmp_path / "keys")
     client.generate_private_and_evaluation_keys()
     out = FHEModelServer(tmp_path / "dep").run(client.encrypt_serialize(X), client.get_serialized_evaluation_keys())
-    assert np.array_equal(client.predict(out), m.sklearn_model.predict(X))
+    assert np.array_equal(client.predict(out), m.sklearn_model_.predict(X))
 
 
 @pytest.mark.parametrize("strategy", ["prior", "most_frequent", "constant"])
@@ -202,12 +202,12 @@ def test_dummy_classifier(strategy, iris_data):
     Xtr, Xte, ytr, _ = iris_data
     kw = {"strategy": strategy, **({"constant": 2} if strategy == "constant" else {})}
     m = fc(cs.DummyClassifier, kw, Xtr, Xte, ytr)
-    assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte))
-    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model.predict_proba(Xte), atol=1e-9)
+    assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte))
+    np.testing.assert_allclose(m.predict_proba(Xte, fhe="simulate"), m.sklearn_model_.predict_proba(Xte), atol=1e-9)
 
 
 def test_dummy_regressor(reg):
     Xtr, Xte, ytr, _ = reg
     m = fc(cs.DummyRegressor, {"strategy": "median"}, Xtr, Xte, ytr)
-    np.testing.assert_allclose(m.predict(Xte, fhe="simulate"), m.sklearn_model.predict(Xte))
-    np.testing.assert_allclose(m.predict(Xte[:4], fhe="execute"), m.sklearn_model.predict(Xte[:4]), rtol=1e-6)
+    np.testing.assert_allclose(m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte))
+    np.testing.assert_allclose(m.predict(Xte[:4], fhe="execute"), m.sklearn_model_.predict(Xte[:4]), rtol=1e-6)

@@ -53,7 +53,7 @@ class DummyRegressor(CKKSRegressorMixin, BaseCKKSEstimator):
     _extra_params = {"fhe_output": "prediction"}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         box = InputBox(X, self.input_margin, getattr(self, "input_bounds", None))
         return ConstantProgram(box, self.clip_inputs, np.ravel(sk.constant_), "regression")
 
@@ -66,7 +66,7 @@ class DummyClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
     _extra_params = {"fhe_output": "score"}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if sk.strategy in ("stratified", "uniform"):
             raise ValueError(f"strategy={sk.strategy!r} is random at prediction time and is not supported")
         if getattr(sk, "n_outputs_", 1) != 1:

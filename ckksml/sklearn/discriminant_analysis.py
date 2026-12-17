@@ -25,7 +25,7 @@ class LinearDiscriminantAnalysis(_LinearClassifierBase):
         return True  # predict_proba is the softmax of the decision function (sigmoid when binary)
 
     def transform(self, X):
-        return self.sklearn_model.transform(X)
+        return self.sklearn_model_.transform(X)
 
 
 class QuadraticDiscriminantAnalysis(CKKSClassifierMixin, BaseCKKSEstimator):
@@ -36,7 +36,7 @@ class QuadraticDiscriminantAnalysis(CKKSClassifierMixin, BaseCKKSEstimator):
                      "sign_eps": None, "sign_tol": CLASSIFIER_EXTRA["sign_tol"]}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         K = len(sk.classes_)
         U, V, owner = [], [], []
         c = np.empty(K)

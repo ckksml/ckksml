@@ -57,7 +57,7 @@ class GradientBoostingClassifier(CKKSClassifierMixin, _TreeBase):
     _extra_params = GB_EXTRA
 
     def _extract(self, X):
-        return extract_gradient_boosting(self.sklearn_model, "classification", X)
+        return extract_gradient_boosting(self.sklearn_model_, "classification", X)
 
 
 class GradientBoostingRegressor(CKKSRegressorMixin, _TreeBase):
@@ -66,7 +66,7 @@ class GradientBoostingRegressor(CKKSRegressorMixin, _TreeBase):
     _task = "regression"
 
     def _extract(self, X):
-        return extract_gradient_boosting(self.sklearn_model, "regression", X)
+        return extract_gradient_boosting(self.sklearn_model_, "regression", X)
 
 
 class HistGradientBoostingClassifier(CKKSClassifierMixin, _TreeBase):
@@ -74,7 +74,7 @@ class HistGradientBoostingClassifier(CKKSClassifierMixin, _TreeBase):
     _extra_params = HGB_EXTRA
 
     def _extract(self, X):
-        return extract_hist_gradient_boosting(self.sklearn_model, "classification", X)
+        return extract_hist_gradient_boosting(self.sklearn_model_, "classification", X)
 
 
 class HistGradientBoostingRegressor(CKKSRegressorMixin, _TreeBase):
@@ -83,7 +83,7 @@ class HistGradientBoostingRegressor(CKKSRegressorMixin, _TreeBase):
     _task = "regression"
 
     def _extract(self, X):
-        return extract_hist_gradient_boosting(self.sklearn_model, "regression", X)
+        return extract_hist_gradient_boosting(self.sklearn_model_, "regression", X)
 
 
 BAG_EXTRA = {**TREE_EXTRA, "n_estimators": 10}
@@ -100,7 +100,7 @@ class BaggingClassifier(CKKSClassifierMixin, _TreeBase):
     _extra_params = BAG_EXTRA
 
     def _extract(self, X):
-        return extract_bagging(self.sklearn_model, "classification")
+        return extract_bagging(self.sklearn_model_, "classification")
 
 
 class BaggingRegressor(CKKSRegressorMixin, _TreeBase):
@@ -118,7 +118,7 @@ class BaggingRegressor(CKKSRegressorMixin, _TreeBase):
         return BaseCKKSEstimator.fit(self, X, y, **fit_params)
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if all(hasattr(e, "tree_") for e in sk.estimators_):
             return super()._make_program(X)
         from .meta import LinearUnit
@@ -133,7 +133,7 @@ class BaggingRegressor(CKKSRegressorMixin, _TreeBase):
         return build_linear_program(self, X, W / n, b / n, task="regression", output="score")
 
     def _extract(self, X):
-        return extract_bagging(self.sklearn_model, "regression")
+        return extract_bagging(self.sklearn_model_, "regression")
 
 
 class AdaBoostClassifier(CKKSClassifierMixin, _TreeBase):
@@ -141,11 +141,11 @@ class AdaBoostClassifier(CKKSClassifierMixin, _TreeBase):
     _extra_params = ADA_EXTRA
 
     def _extract(self, X):
-        return extract_adaboost(self.sklearn_model, "classification")
+        return extract_adaboost(self.sklearn_model_, "classification")
 
     def decision_function(self, X, fhe="disable"):
         if fhe == "disable":
-            return self.sklearn_model.decision_function(X)
+            return self.sklearn_model_.decision_function(X)
         return self.program_.postprocess_decision(self._raw_predict(X, fhe))
 
 
@@ -155,7 +155,7 @@ class AdaBoostRegressor(CKKSRegressorMixin, _TreeBase):
     _task = "regression"
 
     def _extract(self, X):
-        return extract_adaboost(self.sklearn_model, "regression")
+        return extract_adaboost(self.sklearn_model_, "regression")
 
 
 class RandomTreesEmbedding(_TreeBase):
@@ -170,7 +170,7 @@ class RandomTreesEmbedding(_TreeBase):
         return super().fit(X, None, **fit_params)
 
     def _extract(self, X):
-        return extract_random_trees_embedding(self.sklearn_model)
+        return extract_random_trees_embedding(self.sklearn_model_)
 
     def transform(self, X, fhe="disable"):
         from ..common.fhe_mode import FheMode
@@ -179,6 +179,6 @@ class RandomTreesEmbedding(_TreeBase):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            out = self.sklearn_model.transform(to_numpy_2d(X))
+            out = self.sklearn_model_.transform(to_numpy_2d(X))
             return np.asarray(out.toarray() if hasattr(out, "toarray") else out, dtype=np.float64)
         return self.program_.postprocess_transform(self._raw_predict(X, fhe))

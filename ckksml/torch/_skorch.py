@@ -277,7 +277,7 @@ def _eval_copy(module: nn.Module) -> nn.Module:
 
 
 # ==============================================================================================
-# Clear model (plays the role of the "sklearn_model")
+# Clear model (plays the role of the "sklearn_model_")
 # ==============================================================================================
 class TorchModuleView(ClearModelTags):
     """A trained ``nn.Module`` as a clear model: ``layers()`` for ``build_nn_program`` and

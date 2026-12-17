@@ -64,7 +64,7 @@ class LinearUnit:
 
     def __init__(self, est, meta=None):
         if type(est).__name__ == "_ConstantPredictor":   # scikit-learn's stand-in for a single-class target
-            d = int(meta.sklearn_model.n_features_in_)
+            d = int(meta.sklearn_model_.n_features_in_)
             self.W, self.b = np.zeros((1, d)), np.asarray(est.y_, dtype=np.float64).reshape(1)
             self.classifier, self.multinomial, self.has_proba, self.n_out = True, False, True, 1
             return
@@ -177,7 +177,7 @@ class VotingRegressor(_ComposedRegressor):
     sklearn_model_class = sk_ens.VotingRegressor
 
     def _compose(self):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         units = [LinearUnit(e, self) for e in sk.estimators_]
         w = np.ones(len(units)) if sk.weights is None else np.asarray(sk._weights_not_none, dtype=np.float64)
         return sum(wi * u.W for wi, u in zip(w, units)) / w.sum(), sum(wi * u.b for wi, u in zip(w, units)) / w.sum()
@@ -189,7 +189,7 @@ class StackingRegressor(_ComposedRegressor):
     sklearn_model_class = sk_ens.StackingRegressor
 
     def _compose(self):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         units = [LinearUnit(e, self) for e in sk.estimators_]
         final = LinearUnit(sk.final_estimator_, self)
         Wf, bf = final.W, final.b
@@ -209,7 +209,7 @@ class MultiOutputRegressor(_ComposedRegressor):
     sklearn_model_class = sk_mo.MultiOutputRegressor
 
     def _compose(self):
-        units = [LinearUnit(e, self) for e in self.sklearn_model.estimators_]
+        units = [LinearUnit(e, self) for e in self.sklearn_model_.estimators_]
         return np.vstack([u.W for u in units]), np.concatenate([u.b for u in units])
 
 
@@ -220,7 +220,7 @@ class RegressorChain(_ComposedRegressor):
     sklearn_model_class = sk_mo.RegressorChain
 
     def _compose(self):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         units = [LinearUnit(e, self) for e in sk.estimators_]
         d = units[0].W.shape[1]
         Ws, bs = [], []
@@ -244,7 +244,7 @@ class StackingClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
     _extra_params = CLASSIFIER_EXTRA
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if any(m != "decision_function" for m in sk.stack_method_):
             raise ValueError("StackingClassifier: encrypted inference needs stack_method='decision_function' "
                              f"(got {sk.stack_method_}); probabilities of the base models are not linear")
@@ -291,7 +291,7 @@ class VotingClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
     _extra_params = META_EXTRA
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         units = [LinearUnit(e, self) for e in sk.estimators_]
         if sk.voting == "soft" and not all(u.has_proba for u in units):
             raise ValueError("soft voting needs base models with predict_proba")
@@ -335,7 +335,7 @@ class OneVsRestClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
     _extra_params = META_EXTRA
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if getattr(sk.label_binarizer_, "y_type_", "multiclass") == "multilabel-indicator":
             raise ValueError("multilabel OneVsRestClassifier is not supported in FHE")
         units = [LinearUnit(e, self) for e in sk.estimators_]
@@ -369,7 +369,7 @@ class OneVsOneClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
     _extra_params = META_EXTRA
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         units = [LinearUnit(e, self) for e in sk.estimators_]
         if any(u.n_out != 1 for u in units):
             raise ValueError("OneVsOneClassifier needs binary linear base classifiers")
@@ -411,7 +411,7 @@ class CalibratedClassifierCV(CKKSClassifierMixin, BaseCKKSEstimator):
     _extra_params = META_EXTRA
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         units, folds = [], []
         for cc in sk.calibrated_classifiers_:
             if not hasattr(cc.estimator, "decision_function"):
@@ -457,7 +457,7 @@ class _ThresholdBase(CKKSClassifierMixin, BaseCKKSEstimator):
         raise NotImplementedError
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         base = sk.estimator_
         rm = sk.response_method
         if rm == "auto":
@@ -466,7 +466,7 @@ class _ThresholdBase(CKKSClassifierMixin, BaseCKKSEstimator):
         return PostProgram(inner, _ThresholdPost(rm, self._threshold(rm), self._pos_label(), sk.classes_))
 
     def _pos_label(self):
-        return self.sklearn_model.pos_label
+        return self.sklearn_model_.pos_label
 
 
 class FixedThresholdClassifier(_ThresholdBase):
@@ -476,7 +476,7 @@ class FixedThresholdClassifier(_ThresholdBase):
     sklearn_model_class = sk_ms.FixedThresholdClassifier
 
     def _threshold(self, response):
-        t = self.sklearn_model.threshold
+        t = self.sklearn_model_.threshold
         if t == "auto":
             return 0.5 if response == "predict_proba" else 0.0
         return float(t)
@@ -488,10 +488,10 @@ class TunedThresholdClassifierCV(_ThresholdBase):
     sklearn_model_class = sk_ms.TunedThresholdClassifierCV
 
     def _threshold(self, response):
-        return float(self.sklearn_model.best_threshold_)
+        return float(self.sklearn_model_.best_threshold_)
 
     def _pos_label(self):
-        return self.sklearn_model._curve_scorer._get_pos_label()
+        return self.sklearn_model_._curve_scorer._get_pos_label()
 
 
 class _TargetPost(_Post):
@@ -515,7 +515,7 @@ class TransformedTargetRegressor(CKKSRegressorMixin, BaseCKKSEstimator):
     _extra_params = META_EXTRA
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         inner = _wrap(sk.regressor_, self)._make_program(X)
         return PostProgram(inner, _TargetPost(sk.transformer_, sk._training_dim))
 
@@ -538,7 +538,7 @@ class OutputCodeClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
     _extra_params = META_EXTRA
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         units = [LinearUnit(e, self) for e in sk.estimators_]
         if any(u.n_out != 1 for u in units):
             raise ValueError("OutputCodeClassifier needs binary linear base classifiers")
@@ -570,7 +570,7 @@ class MultiOutputClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
     _extra_params = META_EXTRA
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         units = [LinearUnit(e, self) for e in sk.estimators_]
         post = _MultiOutputPost(_slices(units), [e.classes_ for e in sk.estimators_],
                                 [(u.multinomial, u.proba_rule) for u in units], [u.has_proba for u in units])
@@ -584,7 +584,7 @@ class MultiOutputClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.predict(X)
+            return self.sklearn_model_.predict(X)
         return self.program_.postprocess_predict(self._raw_predict(X, fhe))
 
 
@@ -670,7 +670,7 @@ class ClassifierChain(CKKSClassifierMixin, BaseCKKSEstimator):
         from ..ckks.approx import SignApprox
         from ..programs.core import InputBox
 
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if getattr(sk, "chain_method_", "predict") != "predict":
             raise ValueError("ClassifierChain: only chain_method='predict' is supported in FHE (the later links "
                              "read the labels of the earlier ones)")
@@ -709,5 +709,5 @@ class ClassifierChain(CKKSClassifierMixin, BaseCKKSEstimator):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.predict(X)
+            return self.sklearn_model_.predict(X)
         return self.program_.postprocess_predict(self._raw_predict(X, fhe))

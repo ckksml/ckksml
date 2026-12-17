@@ -150,12 +150,12 @@ class FHEModelDev:
         """Write ``server.zip`` and ``client.zip`` and return the folder."""
         m = self.model
         m._check_compiled()
-        ctx = m.fhe_circuit.context
+        ctx = m.fhe_circuit_.context
         program = strip_caches(m.program_)
         cc_bytes = _write_bytes(lambda p: o.SerializeToFile(p, ctx.cc, o.BINARY))
         meta = {"model": type(m).__name__, "slots": ctx.slots, "rotations": list(ctx.rotations),
                 "params": ctx.describe(), "library": "ckksml"}
-        classes = getattr(m.sklearn_model, "classes_", None)
+        classes = getattr(m.sklearn_model_, "classes_", None)
         self.path_dir.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(self.path_dir / "server.zip", "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("crypto_context.bin", cc_bytes)

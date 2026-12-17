@@ -61,7 +61,7 @@ class _SkMLPBase(BaseCKKSEstimator):
     _task = "classification"
 
     def _make_program(self, X):
-        view = SklearnMLPView(self.sklearn_model)
+        view = SklearnMLPView(self.sklearn_model_)
         hidden = len(view.layers()) > 1
         if self.packing in ("auto", "neuron") and self.fhe_output == "score" and hidden:
             return build_packed_mlp_program(self, X, view, self._task)

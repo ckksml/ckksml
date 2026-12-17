@@ -31,7 +31,7 @@ class _LabelBase(CKKSClassifierMixin, BaseCKKSEstimator):
     _extra_params = {k: v for k, v in KERNEL_EXTRA.items() if not k.startswith("sign")}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if sk.kernel != "rbf":
             raise ValueError("only kernel='rbf' is supported in FHE")
         Xtr = np.asarray(sk.X_, dtype=np.float64)

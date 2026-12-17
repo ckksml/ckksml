@@ -23,13 +23,13 @@ def test_classifier_activations(act, binary_data):
     m = ct.NeuralNetClassifier(module__activation_function=act, **COMMON).fit(Xtr, ytr)
     m.compile(Xtr)
     sim = m.predict_proba(Xte, fhe="simulate")
-    ref = m.sklearn_model.predict_proba(m.program_.preprocess(Xte))
+    ref = m.sklearn_model_.predict_proba(m.program_.preprocess(Xte))
     exact = act in (Square, Poly2)
     assert np.abs(sim - ref).max() < (1e-5 if exact else 0.05)
     assert _agree(m.predict(Xte, fhe="simulate"), m.predict(Xte)) >= (1.0 if exact else 0.97)
     exe = m.predict_proba(Xte[:20], fhe="execute")
     assert np.abs(exe - sim[:20]).max() < 1e-3
-    d = m.fhe_circuit.describe()
+    d = m.fhe_circuit_.describe()
     if exact:  # polynomial activations: wsum + square = 2 levels per hidden layer, + 1 output layer
         assert d["program_depth"] == 3
 
@@ -70,7 +70,7 @@ def test_regressor(regression_data):
     m = ct.NeuralNetRegressor(module__activation_function=nn.ReLU, **dict(COMMON, max_epochs=150)).fit(Xtr, ytr / y_scale)
     m.compile(Xtr)
     sim = m.predict(Xte, fhe="simulate")
-    ref = m.sklearn_model.predict(m.program_.preprocess(Xte))
+    ref = m.sklearn_model_.predict(m.program_.preprocess(Xte))
     assert np.abs(sim - ref).max() < 0.05 * np.abs(ref).max()
     exe = m.predict(Xte[:10], fhe="execute")
     np.testing.assert_allclose(exe, sim[:10], atol=1e-3)

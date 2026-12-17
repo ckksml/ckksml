@@ -65,7 +65,7 @@ def test_logreg_proba_encrypted(binary_data):
     m = cs.LogisticRegression(ckks_params=FAST, fhe_output="proba").fit(Xtr, ytr)
     m.compile(Xtr)
     # approximation error alone: compare with sklearn on the *clipped* inputs the program sees
-    p_ref = m.sklearn_model.predict_proba(m.program_.preprocess(Xte))
+    p_ref = m.sklearn_model_.predict_proba(m.program_.preprocess(Xte))
     p_sim = m.predict_proba(Xte, fhe="simulate")
     assert np.abs(p_sim - p_ref).max() < 1e-3          # approx_tol=1e-3 on the guaranteed (box) range
     p_exe = m.predict_proba(Xte[:N_EXEC], fhe="execute")

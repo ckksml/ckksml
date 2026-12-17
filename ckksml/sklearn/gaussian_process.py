@@ -66,7 +66,7 @@ class GaussianProcessRegressor(CKKSRegressorMixin, BaseCKKSEstimator):
     _extra_params = {k: v for k, v in KERNEL_EXTRA.items() if not k.startswith("sign")}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         scale, offset, base = _decompose(sk.kernel_)
         Xtr = np.asarray(sk.X_train_, dtype=np.float64)
         alpha = np.asarray(sk.alpha_, dtype=np.float64).reshape(len(Xtr), -1).T          # (n_targets, n)
@@ -94,7 +94,7 @@ class GaussianProcessRegressor(CKKSRegressorMixin, BaseCKKSEstimator):
 
     def predict(self, X, fhe="disable", return_std=False, return_cov=False):
         if fhe == "disable":
-            return self.sklearn_model.predict(X, return_std=return_std, return_cov=return_cov)
+            return self.sklearn_model_.predict(X, return_std=return_std, return_cov=return_cov)
         if return_std or return_cov:
             raise ValueError("return_std / return_cov are not available for encrypted inference")
         return super().predict(X, fhe=fhe)
@@ -111,7 +111,7 @@ class GaussianProcessClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
     _extra_params = {k: v for k, v in KERNEL_EXTRA.items() if not k.startswith("sign")}
 
     def _make_program(self, X):
-        sk = self.sklearn_model
+        sk = self.sklearn_model_
         if self.fhe_output != "score":
             raise ValueError("GaussianProcessClassifier supports fhe_output='score' (the latent mean; the class "
                              "is its sign, taken by the client)")
@@ -138,7 +138,7 @@ class GaussianProcessClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
         """Latent mean f(x) (scikit-learn has no decision_function for this model; fhe='disable' computes
         it in the clear from the fitted attributes)."""
         if fhe == "disable":
-            g = self.sklearn_model.base_estimator_
+            g = self.sklearn_model_.base_estimator_
             return g.kernel_(g.X_train_, np.asarray(X, dtype=np.float64)).T @ (g.y_train_ - g.pi_)
         return super().decision_function(X, fhe=fhe)
 

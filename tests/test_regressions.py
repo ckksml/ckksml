@@ -32,7 +32,7 @@ def test_knn_sign_argument_stays_in_range():
     X = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
     y = np.array([0, 1, 1, 0])
     m = fc(cs.KNeighborsClassifier, {"n_neighbors": 1}, X, y)
-    np.testing.assert_array_equal(m.predict(X, fhe="simulate"), m.sklearn_model.predict(X))
+    np.testing.assert_array_equal(m.predict(X, fhe="simulate"), m.sklearn_model_.predict(X))
     assert np.all(np.isfinite(m.predict_proba(X, fhe="simulate")))
 
 
@@ -41,7 +41,7 @@ def test_knn_vote_ties_go_to_smallest_class():
     y = np.array([1, 1, 0, 0])
     m = fc(cs.KNeighborsClassifier, {"n_neighbors": 4, "fhe_output": "label"}, X, y)
     Q = np.array([[2.0], [0.5], [3.5]])
-    np.testing.assert_array_equal(m.predict(Q, fhe="simulate"), m.sklearn_model.predict(Q))
+    np.testing.assert_array_equal(m.predict(Q, fhe="simulate"), m.sklearn_model_.predict(Q))
 
 
 def test_radius_outlier_label_outside_classes():
@@ -49,7 +49,7 @@ def test_radius_outlier_label_outside_classes():
     y = np.array([0, 0, 1, 1])
     m = fc(cs.RadiusNeighborsClassifier, {"radius": 0.3, "outlier_label": -1}, X, y)
     Q = np.array([[0.1], [1.1], [0.6]])
-    np.testing.assert_array_equal(m.predict(Q, fhe="simulate"), m.sklearn_model.predict(Q))
+    np.testing.assert_array_equal(m.predict(Q, fhe="simulate"), m.sklearn_model_.predict(Q))
 
 
 def test_radius_outlier_class_probability():
@@ -57,7 +57,7 @@ def test_radius_outlier_class_probability():
     y = np.array([0, 0, 1, 1])
     m = fc(cs.RadiusNeighborsClassifier, {"radius": 0.3, "outlier_label": 1}, X, y)
     Q = np.array([[0.1], [0.6]])
-    np.testing.assert_allclose(m.predict_proba(Q, fhe="simulate"), m.sklearn_model.predict_proba(Q), atol=1e-9)
+    np.testing.assert_allclose(m.predict_proba(Q, fhe="simulate"), m.sklearn_model_.predict_proba(Q), atol=1e-9)
 
 
 # ------------------------------------------------------------------------------------ GP, isotonic, density
@@ -70,7 +70,7 @@ def test_gp_white_noise_scaled_and_classifier_label(binary_data):
     Xte = Xtr[:10]
     k = C(1.0) * RBF(2.0) + C(0.1) * WhiteKernel(0.5)
     g = fc(cs.GaussianProcessRegressor, {"kernel": k, "optimizer": None}, Xtr, ytr.astype(float))
-    np.testing.assert_allclose(g.predict(Xte, fhe="simulate"), g.sklearn_model.predict(Xte), atol=5e-3)
+    np.testing.assert_allclose(g.predict(Xte, fhe="simulate"), g.sklearn_model_.predict(Xte), atol=5e-3)
     with pytest.raises(ValueError, match="fhe_output='score'"):
         fc(cs.GaussianProcessClassifier, {"fhe_output": "label"}, Xtr, ytr)
 
@@ -88,7 +88,7 @@ def test_kde_tophat_empty_ball_is_minus_inf():
     X = np.array([[0.0], [0.1], [2.0]])
     m = fc(cs.KernelDensity, {"kernel": "tophat", "bandwidth": 0.3, "input_margin": 1.0}, X)
     s = m.score_samples(np.array([[0.05], [1.0]]), fhe="simulate")
-    ref = m.sklearn_model.score_samples(np.array([[0.05], [1.0]]))
+    ref = m.sklearn_model_.score_samples(np.array([[0.05], [1.0]]))
     assert np.isneginf(s[1]) and np.isneginf(ref[1]) and abs(s[0] - ref[0]) < 1e-6
 
 
@@ -109,14 +109,14 @@ def test_bagging_linear_repeated_features(regression_data):
     m = fc(cs.BaggingRegressor, {"estimator": lm.Ridge(alpha=1e-3), "n_estimators": 6, "bootstrap_features": True,
                                  "random_state": 0}, Xtr, ytr)
     Q = Xtr[:40]                                   # inside the calibration box (no clipping)
-    np.testing.assert_allclose(m.predict(Q, fhe="simulate"), m.sklearn_model.predict(Q), rtol=1e-7, atol=1e-6)
+    np.testing.assert_allclose(m.predict(Q, fhe="simulate"), m.sklearn_model_.predict(Q), rtol=1e-7, atol=1e-6)
 
 
 def test_per_tree_output_shows_only_tree_starts(binary_data):
     Xtr, Xte, ytr, _ = binary_data
     m = fc(cs.RandomForestClassifier, {"n_estimators": 3, "max_depth": 2, "fhe_output": "per_tree",
                                        "random_state": 0}, Xtr, ytr)
-    prog, ctx = m.program_, m.fhe_circuit.context
+    prog, ctx = m.program_, m.fhe_circuit_.context
     X = prog.preprocess(Xte[:5])
     layout = prog.layout(ctx.slots, n_samples=len(X))
     B = NumpyBackend(ctx.slots)
@@ -157,7 +157,7 @@ def test_binary_multinomial_logistic_probabilities(binary_data):
         m = fc(cs.LogisticRegression, {"multi_class": "multinomial", "max_iter": 500}, Xtr, ytr)
         p = fc(cs.LogisticRegression, {"multi_class": "multinomial", "max_iter": 500, "fhe_output": "proba"}, Xtr, ytr)
     Q = Xtr[:60]                                   # inside the calibration box (no clipping)
-    ref = m.sklearn_model.predict_proba(Q)
+    ref = m.sklearn_model_.predict_proba(Q)
     np.testing.assert_allclose(m.predict_proba(Q, fhe="simulate"), ref, atol=1e-9)
     assert np.abs(p.predict_proba(Q, fhe="simulate") - ref).max() < 5e-3
 
@@ -172,7 +172,7 @@ def test_predict_proba_only_where_sklearn_has_it(binary_data):
 def test_regression_output_shape_matches_sklearn(regression_data):
     Xtr, Xte, ytr, _ = regression_data
     m = fc(cs.LinearRegression, {}, Xtr, ytr.reshape(-1, 1))
-    assert m.predict(Xte, fhe="simulate").shape == m.sklearn_model.predict(Xte).shape == (len(Xte), 1)
+    assert m.predict(Xte, fhe="simulate").shape == m.sklearn_model_.predict(Xte).shape == (len(Xte), 1)
 
 
 def test_bernoulli_nb_unseen_active_feature():
@@ -183,7 +183,7 @@ def test_bernoulli_nb_unseen_active_feature():
     m = fc(cs.BernoulliNB, {}, X, y)
     Q = X[:10].copy()
     Q[:, 2] = 1.0
-    np.testing.assert_allclose(m.predict_proba(Q, fhe="simulate"), m.sklearn_model.predict_proba(Q), atol=1e-9)
+    np.testing.assert_allclose(m.predict_proba(Q, fhe="simulate"), m.sklearn_model_.predict_proba(Q), atol=1e-9)
 
 
 def test_multiclass_softmax_is_guaranteed_or_warns(multiclass_data):
@@ -196,7 +196,7 @@ def test_multiclass_softmax_is_guaranteed_or_warns(multiclass_data):
     corners = np.where(np.random.default_rng(0).random((40, Xtr.shape[1])) < 0.5, box.lo, box.hi)
     p = m.predict_proba(corners, fhe="simulate")
     if not warned:          # guaranteed intervals: correct on every input of the box
-        assert np.abs(p - m.sklearn_model.predict_proba(corners)).max() < 2e-2
+        assert np.abs(p - m.sklearn_model_.predict_proba(corners)).max() < 2e-2
 
 
 def test_fixedmanual_is_refused():
@@ -223,7 +223,7 @@ def test_pipeline_applies_final_input_transform():
     y = (np.nan_to_num(X[:, 0]) > 0).astype(int)
     m = cs.Pipeline(steps=[("imp", SimpleImputer()), ("nb", BernoulliNB(binarize=0.3))], ckks_params=FAST).fit(X, y)
     m.compile(X)
-    np.testing.assert_allclose(m.predict_proba(X[:20], fhe="simulate"), m.sklearn_model.predict_proba(X[:20]),
+    np.testing.assert_allclose(m.predict_proba(X[:20], fhe="simulate"), m.sklearn_model_.predict_proba(X[:20]),
                                atol=1e-9)
     bad = cs.Pipeline(steps=[("sc", pre.StandardScaler()), ("nb", BernoulliNB())], ckks_params=FAST).fit(
         np.nan_to_num(X), y)
@@ -333,7 +333,7 @@ def test_soft_voting_with_modified_huber(binary_data):
     est = [("a", lm.LogisticRegression(max_iter=500)), ("b", lm.SGDClassifier(loss="modified_huber", random_state=0))]
     m = fc(cs.VotingClassifier, {"estimators": est, "voting": "soft"}, Xtr, ytr)
     Q = Xtr[:60]
-    np.testing.assert_allclose(m.predict_proba(Q, fhe="simulate"), m.sklearn_model.predict_proba(Q), atol=1e-9)
+    np.testing.assert_allclose(m.predict_proba(Q, fhe="simulate"), m.sklearn_model_.predict_proba(Q), atol=1e-9)
 
 
 # ------------------------------------------------------------------ one module per library
@@ -420,7 +420,7 @@ def test_exact_transformers_do_not_clip_nearby_inputs(cls):
     Z = X.max(axis=0, keepdims=True) + 0.5 * (X.max(axis=0) - X.min(axis=0))
     with warnings.catch_warnings():
         warnings.simplefilter("error")                       # no CKKSInputRangeWarning
-        np.testing.assert_allclose(m.transform(Z, fhe="simulate"), m.sklearn_model.transform(Z), atol=1e-9)
+        np.testing.assert_allclose(m.transform(Z, fhe="simulate"), m.sklearn_model_.transform(Z), atol=1e-9)
 
 
 def test_clip_only_affine_transformer_keeps_calibration_range():
@@ -431,7 +431,7 @@ def test_clip_only_affine_transformer_keeps_calibration_range():
     Z = X.max(axis=0, keepdims=True) + 1.0
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        np.testing.assert_allclose(m.transform(Z, fhe="simulate"), m.sklearn_model.transform(Z), atol=1e-9)
+        np.testing.assert_allclose(m.transform(Z, fhe="simulate"), m.sklearn_model_.transform(Z), atol=1e-9)
 
 
 def test_pipeline_with_unfitted_ckksml_steps():
@@ -443,8 +443,8 @@ def test_pipeline_with_unfitted_ckksml_steps():
     for steps in ((pre.StandardScaler(), cs.LogisticRegression(C=0.5, max_iter=1000)),
                   (cs.StandardScaler(), cs.LogisticRegression(C=0.5, max_iter=1000))):
         m = cs.make_pipeline(*steps, ckks_params=FAST).fit(X, y)
-        assert type(m.sklearn_model.steps[-1][1]).__module__.startswith("sklearn.")
-        assert m.sklearn_model.steps[-1][1].C == 0.5
+        assert type(m.sklearn_model_.steps[-1][1]).__module__.startswith("sklearn.")
+        assert m.sklearn_model_.steps[-1][1].C == 0.5
         m.compile(X)
         np.testing.assert_array_equal(m.predict(X[:20], fhe="simulate"), m.predict(X[:20]))
         m2 = cs.Pipeline(steps=[("sc", steps[0]), ("lr", steps[1])], ckks_params=FAST).fit(X, y)
