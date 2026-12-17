@@ -120,3 +120,50 @@ def test_malformed_payloads_are_rejected(data, tmp_path):
         with pytest.raises(ValueError):
             server.run(bad, keys)
     np.testing.assert_array_equal(client.predict(server.run(request, keys)), model.predict(X[:4]))
+
+
+def test_optional_methods_follow_the_wrapped_model(data):
+    X, y = data
+    assert not hasattr(cs.RandomForestClassifier(), "decision_function")
+    assert not hasattr(cs.SVC(), "predict_proba")
+    assert hasattr(cs.SVC(probability=True), "predict_proba")
+    assert hasattr(cs.GaussianProcessClassifier(), "decision_function")   # ckksml's own addition
+    assert not hasattr(cs.LogisticRegression(), "transform")
+
+
+def test_added_methods(data):
+    X, y = data
+    model = cs.LogisticRegression(ckks_params=FAST).fit(X, y)
+    model.compile(X)
+    np.testing.assert_allclose(model.predict_log_proba(X[:4], fhe="simulate"),
+                               model.sklearn_model.predict_log_proba(X[:4]), atol=1e-3)
+    assert cs.KMeans(3, n_init=1, random_state=0).fit_transform(X).shape == (len(X), 3)
+    forest = cs.RandomForestClassifier(n_estimators=2, max_depth=2, random_state=0).fit(X, y)
+    assert forest.apply(X[:3]).shape == (3, 2)
+
+
+def test_input_errors(data):
+    from scipy import sparse
+
+    X, y = data
+    model = cs.LogisticRegression(ckks_params=FAST)
+    with pytest.raises(TypeError, match="Sparse"):
+        model.fit(sparse.csr_matrix(X), y)
+    with pytest.raises(ValueError, match="Reshape"):
+        model.fit(X[:, 0], y)
+    with pytest.raises(ValueError, match="Complex"):
+        model.fit(X.astype(complex), y)
+
+
+@pytest.mark.parametrize("make", [
+    lambda: cs.LogisticRegression(),
+    lambda: cs.RandomForestClassifier(n_estimators=3),
+    lambda: cs.StandardScaler(),
+    lambda: cs.KMeans(n_clusters=3, n_init=1),
+])
+def test_sklearn_estimator_checks(make):
+    from sklearn.utils.estimator_checks import check_estimator
+
+    check_estimator(make(), expected_failed_checks={
+        "check_dont_overwrite_parameters": "sklearn_model and fhe_circuit are public by design",
+    })

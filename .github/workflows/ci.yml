@@ -34,6 +34,8 @@ jobs:
           python -m pip install --upgrade pip build twine
           python -m build
           python -m twine check --strict dist/*
+      - name: Install the distributions in clean environments and run the examples
+        run: .github/smoke-test.sh dist
 
   docker:
     # x86-64 installs OpenFHE from PyPI; ARM64 compiles it from source

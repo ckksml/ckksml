@@ -36,13 +36,20 @@ samples at about the cost of one. ckksml is built around that property.
 ## Example
 
 ```python
+from sklearn.datasets import load_breast_cancer
+from sklearn.model_selection import train_test_split
+
 from ckksml.sklearn import LogisticRegression      # instead of sklearn.linear_model
 
-model = LogisticRegression()
+X, y = load_breast_cancer(return_X_y=True)
+X_train, X_test, y_train, y_test = train_test_split(X, y, random_state=0)
+
+model = LogisticRegression(max_iter=5000)
 model.fit(X_train, y_train)                         # training in the clear
 model.compile(X_train)                              # calibration and CKKS parameters
 
 y_pred = model.predict(X_test, fhe="execute")       # encrypt, compute on ciphertexts, decrypt
+print((y_pred == model.predict(X_test)).mean())     # agreement with the model in the clear
 ```
 
 | `fhe=` | What runs |
@@ -58,8 +65,11 @@ and affine or polynomial transformers approximate nothing and accept inputs up t
 without clipping. Trees are not affected, since a value beyond the range takes the same branches as the end of
 the range.
 
-More in [`examples/`](https://github.com/ckksml/ckksml/tree/main/examples): a client-server deployment and a model whose calibration range is computed
-with differential privacy.
+A compiled model can be saved with `joblib` or `pickle` like any scikit-learn model. The OpenFHE keys are not
+saved: new ones are generated at the first encrypted prediction after loading.
+
+More in [`examples/`](https://github.com/ckksml/ckksml/tree/main/examples): a client-server deployment and a
+model whose calibration range is computed with differential privacy.
 
 ## Installation
 
@@ -150,6 +160,10 @@ sample at a time, ckksml is slower on a single sample for most models and faster
 CKKS ciphertexts are large, however. A request to a tree model takes hundreds of megabytes, and evaluation
 keys range from a few megabytes for linear models to hundreds of megabytes for trees, so the network can
 outweigh the computation.
+
+OpenFHE runs on one thread by default, which is the fastest choice below a ring dimension of 2^16. For larger
+rings, set `CKKSML_NUM_THREADS` (or `OMP_NUM_THREADS`) before importing ckksml. The setting applies to OpenFHE
+only: PyTorch and XGBoost keep their usual number of threads in the same process.
 
 ## Security model
 

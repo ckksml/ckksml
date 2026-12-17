@@ -1,8 +1,9 @@
-# On a tag v<version>: build the source and wheel distributions, check them, and publish a GitHub release with
-# the distributions and the notes of that version in CHANGELOG.md. The Docker image is built on x86-64 and ARM64
-# runners and published as ghcr.io/<owner>/ckksml:<version> and :latest, one tag for both architectures. Publishing to PyPI runs only when the
-# repository variable PUBLISH_TO_PYPI is "true", with trusted publishing (configure the PyPI project to trust this
-# workflow and the "pypi" environment; no token is stored in the repository).
+# On a tag v<version>: build the source and wheel distributions, check them, install them in clean environments and
+# run the examples with them, and publish a GitHub release with the distributions and the notes of that version in
+# CHANGELOG.md. The Docker image is built on x86-64 and ARM64 runners and published as
+# ghcr.io/<owner>/ckksml:<version> and :latest, one tag for both architectures. Publishing to PyPI runs only when
+# the repository variable PUBLISH_TO_PYPI is "true", with trusted publishing (configure the PyPI project to trust
+# this workflow and the "pypi" environment; no token is stored in the repository).
 name: release
 
 on:
@@ -25,6 +26,8 @@ jobs:
           python -m pip install --upgrade pip build twine
           python -m build
           python -m twine check --strict dist/*
+      - name: Install the distributions in clean environments and run the examples
+        run: .github/smoke-test.sh dist
       - name: Version matches the tag
         run: |
           v="$(python -c 'import re; print(re.search(r"__version__ = \"(.+)\"", open("ckksml/version.py").read()).group(1))')"

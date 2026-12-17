@@ -5,15 +5,26 @@ from typing import Any
 import numpy as np
 
 
-def to_numpy_2d(X: Any, allow_nan: bool = False) -> np.ndarray:
+def to_numpy_2d(X: Any, allow_nan: bool = False, allow_1d: bool = False) -> np.ndarray:
     """Accept numpy arrays, lists, pandas DataFrames or torch tensors; return float64 2D array.
-    ``allow_nan``: missing values are accepted (a client-side imputer fills them before encryption)."""
+    ``allow_nan``: missing values are accepted (a client-side imputer fills them before encryption).
+    ``allow_1d``: a 1D array is read as one feature (IsotonicRegression); otherwise it is refused, as in
+    scikit-learn."""
     if hasattr(X, "detach"):  # torch
         X = X.detach().cpu().numpy()
     if hasattr(X, "to_numpy"):  # pandas
         X = X.to_numpy()
-    X = np.asarray(X, dtype=np.float64)
+    if hasattr(X, "tocsr") or hasattr(X, "todense"):  # scipy.sparse
+        raise TypeError("Sparse input is not supported by ckksml; convert it with X.toarray().")
+    X = np.asarray(X)
+    if np.iscomplexobj(X):
+        raise ValueError("Complex data not supported.")
+    X = X.astype(np.float64, copy=False)
     if X.ndim == 1:
+        if not allow_1d:
+            raise ValueError("Expected 2D array, got 1D array instead. Reshape your data either using "
+                             "X.reshape(-1, 1) if your data has a single feature or X.reshape(1, -1) if it "
+                             "contains a single sample.")
         X = X.reshape(-1, 1)
     if X.ndim != 2:
         raise ValueError(f"Expected a 2D input, got shape {X.shape}")

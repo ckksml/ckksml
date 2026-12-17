@@ -29,7 +29,7 @@ from sklearn import neighbors as sk_nb
 from ..base import BaseCKKSEstimator, CKKSClassifierMixin, CKKSRegressorMixin
 from ..ckks.approx import SignApprox
 from ..common.fhe_mode import FheMode
-from ..common.utils import next_pow2, to_numpy_2d
+from ..common.utils import next_pow2
 from ..programs.core import CKKSProgram, InputBox, Layout
 from ..programs.linear import _softmax, build_linear_program
 from .linear_model import CLASSIFIER_EXTRA, _LinearClassifierBase
@@ -329,12 +329,6 @@ class NearestCentroid(_LinearClassifierBase):
         c = np.asarray(sk.centroids_, dtype=np.float64) / s
         return 2.0 * c / s, -(c ** 2).sum(axis=1) + 2.0 * np.log(np.asarray(sk.class_prior_, dtype=np.float64))
 
-    def decision_function(self, X, fhe="disable"):
-        """scikit-learn's decision_function (>= 1.6); before 1.6, the class scores 2 c_k.x - ||c_k||^2."""
-        if FheMode.validate(fhe) == FheMode.DISABLE and not hasattr(self.sklearn_model, "decision_function"):
-            W, b = self._linear_params()
-            return to_numpy_2d(X) @ W.T + b
-        return super().decision_function(X, fhe=fhe)
 
 
 class KNeighborsRegressor(CKKSRegressorMixin, BaseCKKSEstimator):

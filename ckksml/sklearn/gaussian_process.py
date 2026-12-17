@@ -105,6 +105,8 @@ class GaussianProcessClassifier(CKKSClassifierMixin, BaseCKKSEstimator):
     f(x) = sum_i (y_i - pi_i) k(x, x_i); the class is the sign of f, as in scikit-learn's predict.
     ``predict_proba`` also needs the latent variance and is computed in the clear only."""
 
+    _own_methods = ("decision_function",)   # the latent mean; scikit-learn has no decision_function here
+
     sklearn_model_class = sk_gp.GaussianProcessClassifier
     _extra_params = {k: v for k, v in KERNEL_EXTRA.items() if not k.startswith("sign")}
 

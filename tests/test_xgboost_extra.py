@@ -132,7 +132,7 @@ def test_ranker_api(regression_data):
     import xgboost
 
     assert m.get_params()["objective"] == xgboost.XGBRanker().get_params()["objective"]   # XGBoost's default
-    assert not hasattr(m, "score")                    # XGBRanker has no score() either
+    assert hasattr(m, "score") == hasattr(xgboost.XGBRanker(), "score")   # as the installed XGBoost
     with pytest.raises(ValueError, match=r"group.{1,4}or.{1,4}qid"):   # wording differs across XGBoost versions
         m.fit(Xtr, rel)
     for output in ("proba", "label"):

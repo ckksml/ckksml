@@ -64,6 +64,7 @@ class IsotonicRegression(CKKSRegressorMixin, BaseCKKSEstimator):
     function on the calibration interval (error reported by ``fhe_circuit.describe()``)."""
 
     sklearn_model_class = sk_iso.IsotonicRegression
+    _allow_1d = True   # scikit-learn accepts X of shape (n,) for this model
     _extra_params = {"fhe_output": "prediction", "approx_tol": 1e-2, "approx_degree": None, "max_approx_degree": 1007}
 
     def _make_program(self, X):

@@ -18,6 +18,15 @@ First release.
   estimators.
 - Constructors take the same positional and keyword parameters as scikit-learn (`KMeans(3)`,
   `Pipeline(steps)`), and every class has a docstring that names the class it wraps.
+- Each class has the methods of the model it wraps and only those: `predict_proba`, `decision_function`,
+  `transform` and `score_samples` exist when the scikit-learn model has them (no `decision_function` on a
+  random forest, no `predict_proba` on `SVC(probability=False)`). `predict_log_proba`, `fit_transform` and
+  `fit_predict` follow the encrypted methods; `apply`, `staged_predict`, `kneighbors`, `inverse_transform`,
+  `get_feature_names_out`, `partial_fit` and the unsupervised `score` run in the clear. The estimator tags
+  are those of the wrapped model, and scikit-learn's `check_estimator` passes except for the public
+  attributes `sklearn_model` and `fhe_circuit`.
+- Inputs follow scikit-learn's rules: 1D arrays (except for `IsotonicRegression`), sparse matrices and
+  complex values are refused with scikit-learn's messages, and an unfitted model raises `NotFittedError`.
 - Compiled estimators can be pickled (pickle, joblib); the OpenFHE context is rebuilt, with new keys, at the
   first encrypted call after loading.
 

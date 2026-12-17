@@ -25,6 +25,9 @@ from typing import Any
 
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
+from sklearn.exceptions import NotFittedError
+from sklearn.utils import get_tags
+from sklearn.utils.metaestimators import available_if
 from sklearn.utils.validation import check_is_fitted
 
 from .ckks.backend import DepthTracker, NumpyBackend, OpenFHEBackend, Tracked
@@ -149,9 +152,49 @@ def strip_caches(program):
 
 def _requires_fit(est) -> bool:
     """The estimator tag ``requires_fit``."""
-    from sklearn.utils import get_tags
-
     return bool(get_tags(est).requires_fit)
+
+
+def _wrapped_model(est):
+    """The fitted scikit-learn model, or before fit an unfitted one with the same parameters."""
+    model = est.__dict__.get("sklearn_model")
+    if model is None:
+        model = est.sklearn_model_class(**est.get_sklearn_params())
+    return model
+
+
+def _wrapped_has(name):
+    """available_if condition: the method exists when the wrapped model has it, as in scikit-learn
+    (RandomForestClassifier has no decision_function, SVC(probability=False) no predict_proba)."""
+
+    def check(est) -> bool:
+        if name in getattr(type(est), "_own_methods", ()):
+            return True
+        try:
+            model = _wrapped_model(est)
+        except Exception:  # noqa: BLE001 - a model that cannot be built without fitting: keep the method
+            return True
+        return hasattr(model, name)
+
+    return check
+
+
+_OPTIONAL_METHODS = ("predict_proba", "predict_log_proba", "decision_function", "transform", "score_samples")
+
+# Methods of the wrapped model that have no encrypted counterpart; they run in the clear, as in scikit-learn.
+_CLEAR_METHODS = ("apply", "staged_predict", "staged_predict_proba", "staged_decision_function", "kneighbors",
+                  "kneighbors_graph", "inverse_transform", "get_feature_names_out", "predict_joint_log_proba",
+                  "score_samples")
+
+
+def _clear_method(name):
+    def method(self, *args, **kwargs):
+        self.check_model_is_fitted()
+        return getattr(self.sklearn_model, name)(*args, **kwargs)
+
+    method.__name__ = method.__qualname__ = name
+    method.__doc__ = f"``{name}`` of the wrapped scikit-learn model, computed in the clear."
+    return available_if(_wrapped_has(name))(method)
 
 
 class BaseCKKSEstimator(BaseEstimator):
@@ -162,6 +205,10 @@ class BaseCKKSEstimator(BaseEstimator):
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
+        for name in _OPTIONAL_METHODS:
+            fn = cls.__dict__.get(name)
+            if inspect.isfunction(fn):
+                setattr(cls, name, available_if(_wrapped_has(name))(fn))
         if cls.__dict__.get("sklearn_model_class") is not None:
             _install_init(cls)
             _ALL_MODELS.append(cls)
@@ -189,7 +236,7 @@ class BaseCKKSEstimator(BaseEstimator):
     # ------------------------------------------------------------------ training
     def fit(self, X, y, **fit_params):
         """Train the wrapped scikit-learn model in the clear."""
-        X = to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False))
+        X = to_numpy_2d(X, **self._input_rules())
         self.sklearn_model = self.sklearn_model_class(**self.get_sklearn_params())
         self.sklearn_model.fit(X, y, **fit_params)
         self._on_fitted(X)
@@ -224,13 +271,54 @@ class BaseCKKSEstimator(BaseEstimator):
         state.pop("last_run_", None)
         return state
 
+    @available_if(_wrapped_has("partial_fit"))
+    def partial_fit(self, X, y=None, **fit_params):
+        """Update the wrapped model in the clear; the model must be compiled again afterwards."""
+        X = to_numpy_2d(X, **self._input_rules())
+        if "sklearn_model" not in self.__dict__:
+            self.sklearn_model = self.sklearn_model_class(**self.get_sklearn_params())
+        args = (X,) if y is None else (X, y)
+        self.sklearn_model.partial_fit(*args, **fit_params)
+        self._on_fitted(X)
+        return self
+
+    @available_if(lambda est: _wrapped_has("fit_transform")(est) and hasattr(type(est), "transform"))
+    def fit_transform(self, X, y=None, **fit_params):
+        """Fit in the clear, then ``transform`` X in the clear (compile first to use ``transform(X, fhe=...)``)."""
+        return self.fit(X, y, **fit_params).transform(X)
+
+    @available_if(lambda est: _wrapped_has("fit_predict")(est) and hasattr(type(est), "predict"))
+    def fit_predict(self, X, y=None, **fit_params):
+        """Fit in the clear, then ``predict`` X in the clear."""
+        return self.fit(X, y, **fit_params).predict(X)
+
+    def __sklearn_tags__(self):
+        """The tags of the wrapped scikit-learn model (estimator type, transformer, multi-output, ...),
+        with ckksml's input rules: dense numeric arrays, NaN only where a client-side imputer handles it."""
+        tags = super().__sklearn_tags__()
+        try:
+            wrapped = copy.deepcopy(get_tags(_wrapped_model(self)))
+        except Exception:  # noqa: BLE001 - keep scikit-learn's defaults
+            return tags
+        wrapped.estimator_type = tags.estimator_type or wrapped.estimator_type
+        wrapped.input_tags.sparse = False
+        wrapped.input_tags.allow_nan = bool(getattr(self, "_allow_nan", False))
+        wrapped.input_tags.categorical = False
+        wrapped.input_tags.string = False
+        return wrapped
+
+    def _input_rules(self) -> dict[str, bool]:
+        return {"allow_nan": bool(getattr(self, "_allow_nan", False)),
+                "allow_1d": bool(getattr(self, "_allow_1d", False))}
+
     def __sklearn_is_fitted__(self) -> bool:
         """For scikit-learn's check_is_fitted (used by Pipeline and the meta-estimators)."""
         return "sklearn_model" in self.__dict__
 
     def check_model_is_fitted(self):
         if "sklearn_model" not in self.__dict__:
-            raise AttributeError(f"{type(self).__name__} is not fitted; call fit() or from_sklearn_model() first")
+            raise NotFittedError(f"This {type(self).__name__} instance is not fitted yet; call fit() or "
+                                 "from_sklearn_model() first.")
         if _requires_fit(self.sklearn_model):    # stateless estimators (e.g. SparseCoder) have nothing to fit
             check_is_fitted(self.sklearn_model)
 
@@ -249,7 +337,7 @@ class BaseCKKSEstimator(BaseEstimator):
         Key generation is lazy (first ``execute``) or explicit via ``fhe_circuit.keygen()``.
         """
         self.check_model_is_fitted()
-        X = to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False))
+        X = to_numpy_2d(X, **self._input_rules())
         t0 = time.perf_counter()
         program = self._make_program(X)
         self.fhe_circuit = self._build_circuit(program)
@@ -295,7 +383,7 @@ class BaseCKKSEstimator(BaseEstimator):
         program, ctx = self.program_, self.fhe_circuit.context
         ctx.activate()
         # client: clipping (clear)
-        X = program.preprocess(to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False)))
+        X = program.preprocess(to_numpy_2d(X, **self._input_rules()))
         layout = program.layout(ctx.slots, n_samples=len(X))
         timings = {"encrypt": 0.0, "server": 0.0, "decrypt": 0.0}
         outs_per_group = []
@@ -329,15 +417,29 @@ class BaseCKKSEstimator(BaseEstimator):
         return self._fhe_run(X, fhe)
 
 
+for _name in _CLEAR_METHODS:
+    setattr(BaseCKKSEstimator, _name, _clear_method(_name))
+
+
+@available_if(_wrapped_has("score"))
+def _clear_score(self, X, y=None, **kwargs):
+    """``score`` of the wrapped scikit-learn model, computed in the clear."""
+    self.check_model_is_fitted()
+    return self.sklearn_model.score(X, y, **kwargs)
+
+
+BaseCKKSEstimator.score = _clear_score   # classifiers and regressors use their mixin's score instead
+
+
 class CKKSRegressorMixin(RegressorMixin):
     def predict(self, X, fhe="disable"):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.predict(to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False)))
+            return self.sklearn_model.predict(to_numpy_2d(X, **self._input_rules()))
         y = np.asarray(self.program_.postprocess_predict(self._raw_predict(X, fhe)))
         try:                 # (n,) or (n, 1), as scikit-learn returns for this model
-            ndim = np.ndim(self.sklearn_model.predict(to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False))[:1]))
+            ndim = np.ndim(self.sklearn_model.predict(to_numpy_2d(X, **self._input_rules())[:1]))
         except Exception:  # pragma: no cover
             ndim = y.ndim
         if ndim == 2 and y.ndim == 1:
@@ -352,22 +454,33 @@ class CKKSClassifierMixin(ClassifierMixin):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.predict(to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False)))
+            return self.sklearn_model.predict(to_numpy_2d(X, **self._input_rules()))
         idx = self.program_.postprocess_predict(self._raw_predict(X, fhe))
         return self.classes_[idx]
 
+    @available_if(_wrapped_has("predict_proba"))
     def predict_proba(self, X, fhe="disable"):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.predict_proba(to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False)))
+            return self.sklearn_model.predict_proba(to_numpy_2d(X, **self._input_rules()))
         return self.program_.postprocess_proba(self._raw_predict(X, fhe))
 
+    @available_if(_wrapped_has("predict_log_proba"))
+    def predict_log_proba(self, X, fhe="disable"):
+        """Logarithm of ``predict_proba``; under encryption, of the decrypted probabilities (clipped to be
+        positive, since the approximation can return values slightly below zero)."""
+        if FheMode.validate(fhe) == FheMode.DISABLE:
+            self.check_model_is_fitted()
+            return self.sklearn_model.predict_log_proba(to_numpy_2d(X, **self._input_rules()))
+        return np.log(np.clip(self.predict_proba(X, fhe=fhe), np.finfo(np.float64).tiny, None))
+
+    @available_if(_wrapped_has("decision_function"))
     def decision_function(self, X, fhe="disable"):
         fhe = FheMode.validate(fhe)
         self.check_model_is_fitted()
         if fhe == FheMode.DISABLE:
-            return self.sklearn_model.decision_function(to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False)))
+            return self.sklearn_model.decision_function(to_numpy_2d(X, **self._input_rules()))
         return self.program_.postprocess_decision(self._raw_predict(X, fhe))
 
 

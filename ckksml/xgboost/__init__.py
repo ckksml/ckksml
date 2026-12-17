@@ -75,7 +75,7 @@ if hasattr(xgboost, "XGBRFRegressor"):
 
 class XGBRanker(_TreeBase):
     """XGBoost ranker: ``fit(X, y, group=...)`` or ``fit(X, y, qid=...)``; ``predict`` returns the ranking
-    scores. No ``score`` method, as in XGBoost."""
+    scores. ``score``, where the installed XGBoost has it, runs in the clear."""
 
     sklearn_model_class = xgboost.XGBRanker
     _signature_sources = (xgboost.XGBRanker, xgboost.XGBModel)
