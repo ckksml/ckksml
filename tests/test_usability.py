@@ -84,6 +84,8 @@ def test_single_sample_hint(data):
     model.compile(X)
     with pytest.raises(ValueError, match="reshape"):
         model.predict(X[0], fhe="simulate")
+    with pytest.raises(ValueError, match="X has 3 features, but LogisticRegression is expecting 8 features"):
+        model.predict(X[:2, :3], fhe="simulate")
 
 
 @pytest.mark.parametrize("make", [

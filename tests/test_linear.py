@@ -126,7 +126,7 @@ def test_large_values_fit_in_modulus_headroom(regression_data):
 
     Xtr, Xte, ytr, _ = regression_data
     m = cs.LinearRegression(ckks_params=CKKSParams.insecure_test(ring_dim=1 << 13).to_dict()).fit(Xtr, ytr * 1000)
-    c = m.compile(Xtr)
+    c = m.compile(Xtr).fhe_circuit_
     d = c.describe()
     assert d["scaling_mod_size"] <= 60 - int(np.ceil(np.log2(d["max_abs_value_bound"] * 4))) - 1
     exe = m.predict(Xte[:10], fhe="execute")
@@ -183,11 +183,11 @@ def test_from_sklearn_and_params(binary_data):
 def test_depth_and_rotations_are_minimal(binary_data):
     Xtr, _, ytr, _ = binary_data
     m = cs.LogisticRegression(ckks_params=FAST, packing="feature").fit(Xtr, ytr)
-    c = m.compile(Xtr)
+    c = m.compile(Xtr).fhe_circuit_
     assert c.context.rotations == []                      # feature-major: no rotation keys at all
     assert c.describe()["program_depth"] == 1             # one weighted sum
     m2 = cs.LogisticRegression(ckks_params=FAST, packing="sample").fit(Xtr, ytr)
-    c2 = m2.compile(Xtr)
+    c2 = m2.compile(Xtr).fhe_circuit_
     assert c2.context.rotations == [1, 2, 4, 8, 16]       # log2(32) rotations for 30 features
 
 # ---------------------------------------------------------------------------------------- input range

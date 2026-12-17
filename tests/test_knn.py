@@ -18,7 +18,7 @@ def _agree(a, b):
 def test_knn(output, iris_data):
     Xtr, Xte, ytr, _ = iris_data
     m = cs.KNeighborsClassifier(n_neighbors=3, ckks_params=PARAMS, fhe_output=output).fit(Xtr, ytr)
-    c = m.compile(Xtr)
+    c = m.compile(Xtr).fhe_circuit_
     sim = m.predict(Xte, fhe="simulate")
     assert _agree(sim, m.predict(Xte)) >= 0.97
     if output == "votes":

@@ -551,13 +551,23 @@ class BaseCKKSEstimator(BaseEstimator):
             self.fhe_circuit_ = self._build_circuit(self.program_)   # after unpickling
 
     # ------------------------------------------------------------------ inference
+    def _check_n_features(self, X):
+        """scikit-learn's message when X does not have the number of features seen in fit."""
+        expected = getattr(self.__dict__.get("sklearn_model_"), "n_features_in_", None)
+        if isinstance(expected, (int, np.integer)) and X.shape[1] != expected:
+            hint = (" A 1D array is read as a single feature: use X.reshape(1, -1) for a single sample."
+                    if X.shape[1] == 1 else "")
+            raise ValueError(f"X has {X.shape[1]} features, but {type(self).__name__} is expecting {expected} "
+                             f"features as input.{hint}")
+
     def _fhe_run(self, X, fhe: FheMode) -> np.ndarray:
         """Run the program on X (simulate or execute). Returns the unpacked FHE outputs."""
         self._check_compiled()
         program, ctx = self.program_, self.fhe_circuit_.context
         ctx.activate()
-        # client: clipping (clear)
-        X = program.preprocess(to_numpy_2d(X, **self._input_rules()))
+        X = to_numpy_2d(X, **self._input_rules())
+        self._check_n_features(X)
+        X = program.preprocess(X)          # client: the clear steps and the clipping
         layout = program.layout(ctx.slots, n_samples=len(X))
         timings = {"encrypt": 0.0, "server": 0.0, "decrypt": 0.0}
         outs_per_group = []

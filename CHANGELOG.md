@@ -34,6 +34,7 @@ First release.
   calibrates the input range on fewer than ten samples. It takes only `X`: other arguments raise a
   `TypeError` instead of being ignored, and the PyTorch estimators no longer accept the quantization
   bit widths, which CKKS does not use.
+- An input with the wrong number of features is refused before encryption with scikit-learn's message.
 - `help()` documents every class and prediction method: the parameters added to scikit-learn's, a usage
   example that fits the class, the meaning of `fhe`, and a link to the class's page on ckksml.org.
 - Inputs follow scikit-learn's rules: 1D arrays (except for `IsotonicRegression`), sparse matrices and
