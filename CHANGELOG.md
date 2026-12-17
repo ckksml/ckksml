@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.0 (2026-12-16)
+## 0.1.0rc1 (2026-12-17)
 
-First release.
+First release candidate.
 
 ### Models
 - `ckksml.sklearn`: every classifier and regressor of scikit-learn, the clustering, outlier, density and
