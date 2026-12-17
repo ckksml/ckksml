@@ -36,8 +36,8 @@ dependencies = [
 [project.optional-dependencies]
 xgboost = ["xgboost>=3.0"]
 torch = ["torch>=2.6", "skorch>=1.1"]
-test = ["pytest"]
-dev = ["pytest", "ruff", "build", "twine"]
+test = ["pytest", "pandas"]
+dev = ["pytest", "pandas", "ruff", "build", "twine"]
 
 [project.urls]
 Repository = "https://github.com/ckksml/ckksml"
