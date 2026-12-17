@@ -92,11 +92,6 @@ NN_PARAMS: dict[str, Any] = {
     "module__n_layers": 3,
     "module__n_hidden_neurons_multiplier": 4,
     "module__activation_function": nn.ReLU,
-    # quantization bit widths: accepted and ignored (CKKS works on floats); they let code written for
-    # quantized MLP estimators run unchanged
-    "module__n_w_bits": None,
-    "module__n_a_bits": None,
-    "module__n_accum_bits": None,
     # training (skorch-style names)
     "criterion": None,
     "optimizer": torch.optim.Adam,

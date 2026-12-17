@@ -473,7 +473,7 @@ class BaseCKKSEstimator(BaseEstimator):
     def _make_program(self, X_calib: np.ndarray):
         raise NotImplementedError
 
-    def compile(self, X, **_ignored):
+    def compile(self, X):
         """Prepare the fitted model for encrypted predictions.
 
         Parameters

@@ -31,7 +31,9 @@ First release.
 - `compile(X)` returns the estimator, as `fit` does, so `model.fit(X, y).compile(X).predict(X_new,
   fhe="execute")` works; the circuit is `fhe_circuit_`. An encrypted prediction before `compile` raises
   `ckksml.NotCompiledError`, a subclass of scikit-learn's `NotFittedError`, and `compile` warns when it
-  calibrates the input range on fewer than ten samples.
+  calibrates the input range on fewer than ten samples. It takes only `X`: other arguments raise a
+  `TypeError` instead of being ignored, and the PyTorch estimators no longer accept the quantization
+  bit widths, which CKKS does not use.
 - `help()` documents every class and prediction method: the parameters added to scikit-learn's, a usage
   example that fits the class, the meaning of `fhe`, and a link to the class's page on ckksml.org.
 - Inputs follow scikit-learn's rules: 1D arrays (except for `IsotonicRegression`), sparse matrices and
