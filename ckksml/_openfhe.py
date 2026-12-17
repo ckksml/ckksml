@@ -11,6 +11,8 @@ import os
 import platform
 import sys
 
+from ._threads import openfhe_threads
+
 _PYPI_BUILD = "Linux x86-64 with CPython 3.12 or 3.13"
 
 
@@ -56,10 +58,11 @@ def _message(exc: BaseException) -> str:
             "See https://github.com/ckksml/ckksml#platforms.")
 
 
-_preload_openmp()
-try:
-    import openfhe
-except (ImportError, OSError) as exc:  # missing package, or a binary built for another platform
-    raise ImportError(_message(exc)) from exc
+with openfhe_threads():
+    _preload_openmp()
+    try:
+        import openfhe
+    except (ImportError, OSError) as exc:  # missing package, or a binary built for another platform
+        raise ImportError(_message(exc)) from exc
 
 __all__ = ["openfhe"]

@@ -56,11 +56,18 @@ def _install_init(cls):
     params = [inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD)]
     seen = {"self"}
     sk_cls = cls.sklearn_model_class
-    for src in _signature_sources(cls):
+    positional = True   # the leading positional parameters of the first source stay positional, as in
+    for i, src in enumerate(_signature_sources(cls)):   # scikit-learn (Pipeline(steps), KMeans(8), ...)
         for p in inspect.signature(src.__init__).parameters.values():
-            if p.name in seen or p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+            if p.name == "self" or p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+                if p.kind == p.VAR_POSITIONAL or p.kind == p.VAR_KEYWORD:
+                    positional = False
                 continue
-            params.append(p.replace(kind=inspect.Parameter.KEYWORD_ONLY))
+            if p.kind != p.POSITIONAL_OR_KEYWORD or i > 0:
+                positional = False
+            if p.name in seen:
+                continue
+            params.append(p if positional else p.replace(kind=inspect.Parameter.KEYWORD_ONLY))
             seen.add(p.name)
     for extra_cls in reversed(cls.__mro__):
         for name, default in getattr(extra_cls, "_extra_params", {}).items():
@@ -71,17 +78,27 @@ def _install_init(cls):
             seen.add(name)
     sig = inspect.Signature(params)
 
-    def __init__(self, **kwargs):
-        bound = sig.bind(self, **kwargs)
+    def __init__(self, *args, **kwargs):
+        bound = sig.bind(self, *args, **kwargs)
         bound.apply_defaults()
         for k, v in bound.arguments.items():
             if k != "self":
                 setattr(self, k, v)
 
+    ckks_params = sorted(n for n in seen if n not in _sk_names(cls))
+    sk_module = ".".join(part for part in sk_cls.__module__.split(".") if not part.startswith("_"))
     __init__.__signature__ = sig
-    __init__.__doc__ = (f"{cls.__name__}: all parameters of {sk_cls.__module__}.{sk_cls.__name__}"
-                        f" plus CKKS parameters {sorted(n for n in seen if n not in _sk_names(cls))}.")
+    __init__.__doc__ = (f"{cls.__name__}: all parameters of {sk_module}.{sk_cls.__name__}"
+                        f" plus CKKS parameters {ckks_params}.")
     cls.__init__ = __init__
+    if not cls.__dict__.get("__doc__"):
+        cls.__doc__ = (
+            f"{sk_cls.__name__} of ``{sk_module}`` with encrypted inference.\n\n"
+            f"Same parameters, ``fit`` and clear predictions as ``{sk_module}.{sk_cls.__name__}``, plus\n"
+            f"the CKKS parameters {', '.join(ckks_params)}. ``compile(X)`` chooses the CKKS parameters\n"
+            f"from calibration data; ``predict(X, fhe=\"execute\")`` then runs on encrypted data and\n"
+            f"``fhe=\"simulate\"`` runs the same program in the clear.\n\n"
+            f"Documentation: https://ckksml.org/models/{cls.__name__}.html\n")
 
 
 def _signature_sources(cls):
@@ -121,6 +138,15 @@ class CKKSCircuit:
         return self.context.key_sizes()
 
 
+def strip_caches(program):
+    """A shallow copy of ``program`` without its per-context caches (OpenFHE plaintexts)."""
+    p = copy.copy(program)
+    for attr in ("_chunk_cache", "_cache"):
+        if hasattr(p, attr):
+            setattr(p, attr, {})
+    return p
+
+
 def _requires_fit(est) -> bool:
     """The estimator tag ``requires_fit``."""
     from sklearn.utils import get_tags
@@ -143,6 +169,8 @@ class BaseCKKSEstimator(BaseEstimator):
     # ------------------------------------------------------------------ sklearn plumbing
     def __getattr__(self, name: str):
         # expose the fitted attributes of the wrapped model (coef_, classes_, n_features_in_, ...)
+        if name == "program_":
+            raise AttributeError(f"{type(self).__name__} is not compiled; call compile(X) first")
         if name.endswith("_") and not name.startswith("__") and "sklearn_model" in self.__dict__:
             return getattr(self.__dict__["sklearn_model"], name)
         raise AttributeError(f"{type(self).__name__!s} has no attribute {name!r}")
@@ -184,7 +212,21 @@ class BaseCKKSEstimator(BaseEstimator):
     def _on_fitted(self, X):
         """Hook: reset compilation state after (re)fitting."""
         self.fhe_circuit = None
-        self.program_ = None
+        self.__dict__.pop("program_", None)
+
+    def __getstate__(self):
+        """Pickling (joblib, pickle) keeps the compiled program but not the OpenFHE context and keys,
+        which cannot be serialized; the context is rebuilt, with new keys, at the first encrypted run."""
+        state = dict(super().__getstate__())
+        if state.get("fhe_circuit") is not None:
+            state["fhe_circuit"] = None
+            state["program_"] = strip_caches(state["program_"])
+        state.pop("last_run_", None)
+        return state
+
+    def __sklearn_is_fitted__(self) -> bool:
+        """For scikit-learn's check_is_fitted (used by Pipeline and the meta-estimators)."""
+        return "sklearn_model" in self.__dict__
 
     def check_model_is_fitted(self):
         if "sklearn_model" not in self.__dict__:
@@ -210,6 +252,12 @@ class BaseCKKSEstimator(BaseEstimator):
         X = to_numpy_2d(X, allow_nan=getattr(self, "_allow_nan", False))
         t0 = time.perf_counter()
         program = self._make_program(X)
+        self.fhe_circuit = self._build_circuit(program)
+        self.compile_time_ = time.perf_counter() - t0
+        return self.fhe_circuit
+
+    def _build_circuit(self, program) -> CKKSCircuit:
+        """Exact depth by dry run, crypto context, then the rotation keys the program needs."""
         params = self._ckks_params()
 
         probe = DepthTracker(slots=1 << 15, technique=params.scaling_technique)
@@ -221,9 +269,7 @@ class BaseCKKSEstimator(BaseEstimator):
             raise RuntimeError("program depth depends on the slot count; this is a bug in the program")
         ctx.rotations = sorted(tracker.rotations | program.extra_rotations(ctx.slots))
         self.program_ = program
-        self.fhe_circuit = CKKSCircuit(ctx, program, tracker)
-        self.compile_time_ = time.perf_counter() - t0
-        return self.fhe_circuit
+        return CKKSCircuit(ctx, program, tracker)
 
     def _trace(self, program, backend: DepthTracker):
         """Dry-run every layout the program can use (e.g. both packings for packing='auto')."""
@@ -238,7 +284,9 @@ class BaseCKKSEstimator(BaseEstimator):
 
     def _check_compiled(self):
         if getattr(self, "fhe_circuit", None) is None:
-            raise AttributeError("The model is not compiled; call compile(X) first")
+            if "program_" not in self.__dict__:
+                raise AttributeError(f"{type(self).__name__} is not compiled; call compile(X) first")
+            self.fhe_circuit = self._build_circuit(self.program_)   # after unpickling
 
     # ------------------------------------------------------------------ inference
     def _fhe_run(self, X, fhe: FheMode) -> np.ndarray:

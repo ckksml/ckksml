@@ -265,7 +265,9 @@ class CKKSProgram:
         if not np.all(np.isfinite(X)):
             raise ValueError("Input contains NaN or infinite values after the client-side steps")
         if X.shape[1] != len(self.box.lo):
-            raise ValueError(f"Expected {len(self.box.lo)} features, got {X.shape[1]}")
+            hint = (" A 1D array is read as a single feature: use X.reshape(1, -1) for a single sample."
+                    if X.shape[1] == 1 else "")
+            raise ValueError(f"Expected {len(self.box.lo)} features, got {X.shape[1]}.{hint}")
         if not self.clip:
             return X
         Xc = self.box.clip(X)

@@ -16,6 +16,10 @@ First release.
   meta-estimator imports `ckksml.xgboost` or `ckksml.torch` only when one of its steps comes from that library.
 - `Pipeline` and `make_pipeline` accept ckksml estimators as steps, fitted or not, as well as scikit-learn
   estimators.
+- Constructors take the same positional and keyword parameters as scikit-learn (`KMeans(3)`,
+  `Pipeline(steps)`), and every class has a docstring that names the class it wraps.
+- Compiled estimators can be pickled (pickle, joblib); the OpenFHE context is rebuilt, with new keys, at the
+  first encrypted call after loading.
 
 ### Encrypted inference
 - `compile(X)` calibrates the program on `X` and chooses the CKKS parameters: the multiplicative depth is
@@ -35,7 +39,11 @@ First release.
 - Comparisons use composite sign polynomials evaluated in the Chebyshev basis; tree comparisons use the bits
   of quantized inputs and are exact.
 - `ckksml.deployment`: `FHEModelDev`, `FHEModelClient`, `FHEModelServer` save a compiled model, keep the
-  secret key on the client and run the server on serialized ciphertexts and evaluation keys only.
+  secret key on the client (in a file only its owner can read, with `key_dir`) and run the server on
+  serialized ciphertexts and evaluation keys only.
+- OpenFHE runs single-threaded by default, which is much faster below N = 2^16 (`CKKSML_NUM_THREADS` or
+  `OMP_NUM_THREADS` change it). The setting applies to OpenFHE only: PyTorch and XGBoost keep their usual
+  thread counts in the same process.
 
 ### Platforms
 - `pip install ckksml` on Linux x86-64 with Python 3.12 or 3.13 (PyPI has `openfhe` for these); Windows through

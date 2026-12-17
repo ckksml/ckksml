@@ -29,7 +29,6 @@ with a JSON header: no pickle is ever deserialized from the other party. ``*.zip
 by ``FHEModelDev`` contain pickles and must come from the trusted model owner.
 """
 
-import copy
 import json
 import os
 import pickle
@@ -42,6 +41,7 @@ from pathlib import Path
 import numpy as np
 
 from ._openfhe import openfhe as o
+from .base import strip_caches
 from .ckks.backend import OpenFHEBackend
 from .common.utils import to_numpy_2d
 
@@ -84,20 +84,35 @@ def _pack(header: dict, blobs: Sequence[bytes]) -> bytes:
 def _unpack(data: bytes):
     if not data.startswith(MAGIC):
         raise ValueError("Not a ckksml payload")
-    pos = len(MAGIC)
-    (hl,) = struct.unpack_from("<Q", data, pos)
-    pos += 8
-    header = json.loads(data[pos:pos + hl])
-    pos += hl
-    blobs = []
-    for _ in range(int(header["n_blobs"])):
-        (bl,) = struct.unpack_from("<Q", data, pos)
+    try:
+        pos = len(MAGIC)
+        (hl,) = struct.unpack_from("<Q", data, pos)
         pos += 8
-        if pos + bl > len(data):
+        if pos + hl > len(data):
             raise ValueError("Truncated ckksml payload")
-        blobs.append(data[pos:pos + bl])
-        pos += bl
+        header = json.loads(data[pos:pos + hl])
+        pos += hl
+        blobs = []
+        for _ in range(int(header["n_blobs"])):
+            (bl,) = struct.unpack_from("<Q", data, pos)
+            pos += 8
+            if pos + bl > len(data):
+                raise ValueError("Truncated ckksml payload")
+            blobs.append(data[pos:pos + bl])
+            pos += bl
+    except (struct.error, KeyError, TypeError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("Malformed ckksml payload") from exc
+    if pos != len(data):
+        raise ValueError("Malformed ckksml payload: trailing bytes")
     return header, blobs
+
+
+def _write_private(path: Path, data: bytes) -> None:
+    """Write a file that only its owner can read (the secret key)."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(path, 0o600)
 
 
 def _ct_to_bytes(ct) -> bytes:
@@ -119,25 +134,24 @@ class _Ctx:
         self.cc, self.slots = cc, slots
 
 
-def _strip_caches(program):
-    p = copy.copy(program)
-    for attr in ("_chunk_cache", "_cache"):
-        if hasattr(p, attr):
-            setattr(p, attr, {})
-    return p
-
-
 # ----------------------------------------------------------------------------- developer
 class FHEModelDev:
+    """Model owner: writes the artifacts of a compiled model.
+
+    ``save()`` writes ``server.zip`` (crypto context and the full CKKS program) and ``client.zip``
+    (crypto context and the program's client view, without weights) to ``path_dir``.
+    """
+
     def __init__(self, path_dir: str, model=None):
         self.path_dir = Path(path_dir)
         self.model = model
 
-    def save(self, mode: str | None = None):
+    def save(self) -> Path:
+        """Write ``server.zip`` and ``client.zip`` and return the folder."""
         m = self.model
         m._check_compiled()
         ctx = m.fhe_circuit.context
-        program = _strip_caches(m.program_)
+        program = strip_caches(m.program_)
         cc_bytes = _write_bytes(lambda p: o.SerializeToFile(p, ctx.cc, o.BINARY))
         meta = {"model": type(m).__name__, "slots": ctx.slots, "rotations": list(ctx.rotations),
                 "params": ctx.describe(), "library": "ckksml"}
@@ -159,6 +173,13 @@ class FHEModelDev:
 
 # ----------------------------------------------------------------------------- client
 class FHEModelClient:
+    """Data owner: generates the keys, encrypts the inputs and decrypts the results.
+
+    ``path_dir`` holds the ``client.zip`` written by ``FHEModelDev``; it must come from the trusted
+    model owner. With ``key_dir``, the keys are stored there and reused by later clients; the secret
+    key file is readable by its owner only.
+    """
+
     def __init__(self, path_dir: str, key_dir: str | None = None):
         with zipfile.ZipFile(Path(path_dir) / "client.zip") as z:
             self.cc = _cc_from_bytes(z.read("crypto_context.bin"))
@@ -170,6 +191,7 @@ class FHEModelClient:
         self.keys = None
 
     def generate_private_and_evaluation_keys(self, force: bool = False):
+        """Create the key pair and the evaluation keys, or load them from ``key_dir``."""
         if self.keys is not None and not force:
             return
         sk_path = self.key_dir / "secret_key.bin" if self.key_dir else None
@@ -191,11 +213,14 @@ class FHEModelClient:
         self._eval_keys = _pack({"kind": "evaluation_keys", "rotations": bool(self.meta["rotations"])}, blobs)
         if self.key_dir is not None:
             self.key_dir.mkdir(parents=True, exist_ok=True)
-            for name, key in (("secret_key.bin", kp.secretKey), ("public_key.bin", kp.publicKey)):
-                (self.key_dir / name).write_bytes(_write_bytes(lambda p, key=key: o.SerializeToFile(p, key, o.BINARY)))
+            _write_private(self.key_dir / "secret_key.bin",
+                           _write_bytes(lambda p: o.SerializeToFile(p, kp.secretKey, o.BINARY)))
+            (self.key_dir / "public_key.bin").write_bytes(
+                _write_bytes(lambda p: o.SerializeToFile(p, kp.publicKey, o.BINARY)))
             (self.key_dir / "evaluation_keys.bin").write_bytes(self._eval_keys)
 
     def get_serialized_evaluation_keys(self) -> bytes:
+        """The public evaluation keys to send to the server (once per key pair)."""
         self.generate_private_and_evaluation_keys()
         return self._eval_keys
 
@@ -230,12 +255,14 @@ class FHEModelClient:
         return layout.unpack(groups, n)
 
     def predict(self, serialized_result: bytes) -> np.ndarray:
+        """Decrypt the server's result and return the predictions, as the model's ``predict``."""
         idx = self.program.postprocess_predict(self.deserialize_decrypt(serialized_result))
         if getattr(self.program, "returns_labels", False):   # multi-output models return labels directly
             return idx
         return np.asarray(self.classes)[idx] if self.classes is not None else idx
 
     def predict_proba(self, serialized_result: bytes) -> np.ndarray:
+        """Decrypt the server's result and return the probabilities, as the model's ``predict_proba``."""
         return self.program.postprocess_proba(self.deserialize_decrypt(serialized_result))
 
 
@@ -253,6 +280,12 @@ def _load_eval_key(blob: bytes, read):
 
 
 class FHEModelServer:
+    """Server: evaluates the model on encrypted inputs with the client's public evaluation keys.
+
+    ``path_dir`` holds the ``server.zip`` written by ``FHEModelDev``; it must come from the trusted
+    model owner. The server never sees the secret key or clear data.
+    """
+
     def __init__(self, path_dir: str):
         with zipfile.ZipFile(Path(path_dir) / "server.zip") as z:
             self.cc = _cc_from_bytes(z.read("crypto_context.bin"))
@@ -262,6 +295,7 @@ class FHEModelServer:
         self._loaded_keys = None
 
     def load_evaluation_keys(self, serialized_evaluation_keys: bytes):
+        """Load a client's evaluation keys; ``run`` calls it and skips keys already loaded."""
         if self._loaded_keys == serialized_evaluation_keys:
             return
         header, blobs = _unpack(serialized_evaluation_keys)
@@ -273,10 +307,15 @@ class FHEModelServer:
         self._loaded_keys = serialized_evaluation_keys
 
     def run(self, serialized_encrypted_data: bytes, serialized_evaluation_keys: bytes) -> bytes:
+        """Evaluate the model on the encrypted inputs and return the encrypted outputs."""
         self.load_evaluation_keys(serialized_evaluation_keys)
         header, blobs = _unpack(serialized_encrypted_data)
         if header.get("kind") != "input":
             raise ValueError("Not an encrypted-input payload")
+        sizes = header.get("group_sizes")
+        if (not isinstance(sizes, list) or not all(isinstance(s, int) and s >= 0 for s in sizes)
+                or sum(sizes) != len(blobs) or not isinstance(header.get("n"), int) or header["n"] < 1):
+            raise ValueError("Malformed encrypted-input payload")
         n = int(header["n"])
         layout = self.program.layout(self.slots, n_samples=n)
         backend = OpenFHEBackend(_Ctx(self.cc, self.slots))

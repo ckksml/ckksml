@@ -1,0 +1,122 @@
+"""Behaviour scikit-learn users rely on: positional parameters, pickling, fitted state, clear errors,
+the thread defaults of other libraries, and the protection of the client's secret key."""
+
+import io
+import os
+import stat
+import sys
+
+import joblib
+import numpy as np
+import pytest
+from conftest import FAST
+from sklearn.datasets import load_breast_cancer
+from sklearn.exceptions import NotFittedError
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler as SkStandardScaler
+from sklearn.utils.validation import check_is_fitted
+
+import ckksml.sklearn as cs
+from ckksml.deployment import FHEModelClient, FHEModelDev, FHEModelServer
+
+
+@pytest.fixture(scope="module")
+def data():
+    X, y = load_breast_cancer(return_X_y=True)
+    return SkStandardScaler().fit_transform(X[:, :8]), y
+
+
+def test_positional_parameters_as_in_sklearn():
+    assert cs.KMeans(3).n_clusters == 3
+    pipe = cs.Pipeline([("scale", cs.StandardScaler()), ("lr", cs.LogisticRegression())])
+    assert [name for name, _ in pipe.steps] == ["scale", "lr"]
+    with pytest.raises(TypeError):
+        cs.StandardScaler(False)     # keyword-only in scikit-learn too
+
+
+def test_every_class_has_a_docstring():
+    from ckksml.base import all_models
+    missing = [cls.__name__ for cls in all_models() if not (cls.__doc__ or "").strip()]
+    assert not missing
+
+
+def test_fitted_state_for_sklearn(data):
+    X, y = data
+    model = cs.LogisticRegression(ckks_params=FAST)
+    with pytest.raises(NotFittedError):
+        check_is_fitted(model)
+    make_pipeline(SkStandardScaler(), model).fit(X, y)
+    check_is_fitted(model)
+
+
+def test_not_compiled_error(data):
+    X, y = data
+    model = cs.LogisticRegression(ckks_params=FAST).fit(X, y)
+    for fhe in ("simulate", "execute"):
+        with pytest.raises(AttributeError, match="call compile"):
+            model.predict(X[:2], fhe=fhe)
+
+
+def test_single_sample_hint(data):
+    X, y = data
+    model = cs.LogisticRegression(ckks_params=FAST).fit(X, y)
+    model.compile(X)
+    with pytest.raises(ValueError, match="reshape"):
+        model.predict(X[0], fhe="simulate")
+
+
+@pytest.mark.parametrize("make", [
+    lambda: cs.LogisticRegression(ckks_params=FAST),
+    lambda: cs.RandomForestClassifier(ckks_params=FAST, n_estimators=3, max_depth=3, n_bits=4, random_state=0),
+])
+def test_pickle_compiled_model(make, data):
+    X, y = data
+    model = make().fit(X, y)
+    model.compile(X)
+    expected = model.predict(X[:16], fhe="execute")
+    buffer = io.BytesIO()
+    joblib.dump(model, buffer)
+    buffer.seek(0)
+    loaded = joblib.load(buffer)
+    np.testing.assert_array_equal(loaded.predict(X[:16], fhe="simulate"), expected)
+    np.testing.assert_array_equal(loaded.predict(X[:16], fhe="execute"), expected)
+
+
+@pytest.mark.skipif(sys.platform != "linux" or "OMP_NUM_THREADS" in os.environ,
+                    reason="OpenMP runtime of the Linux build, with ckksml's default thread policy")
+def test_openmp_default_is_restored_for_other_libraries():
+    import ctypes
+
+    from ckksml._threads import _available_cpus, current_threads
+
+    assert "OMP_NUM_THREADS" not in os.environ      # set only while OpenFHE loads
+    assert current_threads() == int(os.environ.get("CKKSML_NUM_THREADS", "1"))
+    gomp = ctypes.CDLL("libgomp.so.1")
+    if _available_cpus() > 1:        # PyTorch, when loaded, sets it to the number of physical cores
+        assert gomp.omp_get_max_threads() > 1
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file permissions")
+def test_secret_key_is_private(data, tmp_path):
+    X, y = data
+    model = cs.LogisticRegression(ckks_params=FAST).fit(X, y)
+    model.compile(X)
+    FHEModelDev(tmp_path / "dep", model).save()
+    client = FHEModelClient(tmp_path / "dep", key_dir=tmp_path / "keys")
+    client.generate_private_and_evaluation_keys()
+    mode = stat.S_IMODE(os.stat(tmp_path / "keys" / "secret_key.bin").st_mode)
+    assert mode == 0o600
+
+
+def test_malformed_payloads_are_rejected(data, tmp_path):
+    X, y = data
+    model = cs.LogisticRegression(ckks_params=FAST).fit(X, y)
+    model.compile(X)
+    FHEModelDev(tmp_path / "dep", model).save()
+    client = FHEModelClient(tmp_path / "dep")
+    request, keys = client.encrypt_serialize(X[:4]), client.get_serialized_evaluation_keys()
+    server = FHEModelServer(tmp_path / "dep")
+    for bad in (b"junk", request[:40], request[:-10], request + b"x"):
+        with pytest.raises(ValueError):
+            server.run(bad, keys)
+    np.testing.assert_array_equal(client.predict(server.run(request, keys)), model.predict(X[:4]))

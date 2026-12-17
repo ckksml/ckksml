@@ -20,7 +20,7 @@ the reason for each.
 
 ```
 ckksml/
-  _threads.py          OpenMP thread policy, applied before OpenFHE is loaded
+  _threads.py          OpenMP thread policy, applied while OpenFHE is loaded
   base.py              estimator base class: parameter signatures, fit / compile / predict, registry
   ckks/params.py       CKKSParams: the parameters of OpenFHE's CCParamsCKKSRNS
   ckks/context.py      CKKSContext: parameter selection, key generation, encryption, decryption
@@ -274,9 +274,18 @@ makes the encrypted comparison agree with the library on every possible input.
 - Thread count: on the development machine (Intel i5-1145G7, WSL2) with N = 4096, OpenFHE's default
   thread count gave 127 ms per encryption and 263 ms per multiplication; with `OMP_NUM_THREADS=1` set
   before loading OpenFHE, 4.2 ms and 14 ms. Calling `omp_set_num_threads` at runtime only reduced
-  them to 50 ms and 223 ms, so the variable is set at import time.
+  them to 50 ms and 223 ms, so the variable is set while OpenFHE loads. OpenFHE keeps what it read
+  then: restoring the OpenMP default afterwards (`omp_set_num_threads` with the number of available
+  CPUs) left encryption at 3-7 ms and multiplication at 10-18 ms, against 41 ms and 322 ms when OpenFHE
+  loads with all threads. ckksml therefore removes the variable and restores that default, so that
+  PyTorch and XGBoost, which share the OpenMP runtime in the process, keep their usual thread counts.
 - Plaintext constants are encoded once per call and level, with a bounded cache, because an encoded
   plaintext is as large as half a ciphertext.
 - The client artifact of the deployment module contains each program's client view, which excludes
   weights, thresholds, leaf values, approximation ranges and the k-NN training set. Messages between
-  client and server use a length-prefixed binary format and are never unpickled.
+  client and server use a length-prefixed binary format and are never unpickled; the server rejects
+  a message whose lengths or counts do not match its header. With `key_dir`, the client writes the
+  secret key with owner-only permissions.
+- Pickling a compiled estimator (pickle, joblib) keeps the program but not the OpenFHE context and
+  keys, which cannot be serialized; the context is rebuilt from the program, with new keys, at the
+  first encrypted call after loading.

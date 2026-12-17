@@ -57,8 +57,8 @@ class CKKSParams:
         multiplicative_depth: ``None`` = exact depth measured by a dry run of the program.
         depth_margin: extra levels on top of the measured depth (safety margin, default 0).
         batch_size: number of slots used (``None`` = N/2, all slots).
-        n_threads: OpenMP threads for OpenFHE. ``None`` = process default, which ckksml sets to 1
-            via OMP_NUM_THREADS before OpenFHE loads (19-30x faster than OpenFHE's all-threads default
+        n_threads: OpenMP threads for OpenFHE. ``None`` = OpenFHE's default in ckksml, 1 thread, set
+            with OMP_NUM_THREADS while OpenFHE loads (19-30x faster than OpenFHE's all-threads default
             on the dev machine; see ckksml/_threads.py). An explicit value is applied best-effort.
     """
 
