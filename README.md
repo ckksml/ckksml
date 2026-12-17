@@ -18,6 +18,7 @@
   <a href="https://pypi.org/project/ckksml/"><img alt="PyPI" src="https://img.shields.io/pypi/v/ckksml?label=PyPI"></a>
   <a href="#installation"><img alt="Python 3.12 | 3.13" src="https://img.shields.io/badge/python-3.12%20%7C%203.13-blue"></a>
   <a href="https://github.com/ckksml/ckksml/blob/main/LICENSE"><img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-blue"></a>
+  <a href="https://colab.research.google.com/github/ckksml/ckksml/blob/main/examples/colab_quickstart.ipynb"><img alt="Open in Colab" src="https://colab.research.google.com/assets/colab-badge.svg"></a>
 </p>
 
 Encrypted inference for scikit-learn, XGBoost and PyTorch models with the CKKS homomorphic encryption scheme.
@@ -32,6 +33,15 @@ encryption parameters, the multiplicative depth and the polynomial approximation
 
 CKKS packs thousands of values into one ciphertext, so one encrypted evaluation processes a whole batch of
 samples at about the cost of one. ckksml is built around that property.
+
+## Try it in Colab
+
+<a href="https://colab.research.google.com/github/ckksml/ckksml/blob/main/examples/colab_quickstart.ipynb"><img alt="Open in Colab" src="https://colab.research.google.com/assets/colab-badge.svg"></a>
+
+The [Colab notebook](examples/colab_quickstart.ipynb) runs a complete example in the browser, with nothing to
+install on your computer. It trains a scikit-learn pipeline, compiles it, generates the keys, encrypts the data
+on the client side, computes the predictions on the server side over the ciphertexts, and decrypts them. It takes
+about two minutes on the free CPU runtime.
 
 ## Example
 
@@ -68,8 +78,8 @@ the range.
 A compiled model can be saved with `joblib` or `pickle` like any scikit-learn model. The OpenFHE keys are not
 saved: new ones are generated at the first encrypted prediction after loading.
 
-More in [`examples/`](https://github.com/ckksml/ckksml/tree/main/examples): a client-server deployment and a
-model whose calibration range is computed with differential privacy.
+More in [`examples/`](https://github.com/ckksml/ckksml/tree/main/examples): the Colab notebook, a client-server
+deployment and a model whose calibration range is computed with differential privacy.
 
 ## Installation
 
@@ -80,8 +90,9 @@ pip install ckksml
 pip install "ckksml[xgboost,torch]"     # with XGBoost and PyTorch
 ```
 
-pip also installs `openfhe`, the Python package of OpenFHE, which PyPI provides for Linux x86-64 only. On
-Ubuntu 22.04, use Python 3.12 and install its build first: `pip install "openfhe==1.6.1.0.22.4"`.
+pip also installs `openfhe`, the Python package of OpenFHE, which PyPI provides for Linux x86-64 only. In
+Google Colab, `!pip install ckksml` is enough. On Ubuntu 22.04, use Python 3.12 and install its build first:
+`pip install "openfhe==1.6.1.0.22.4"`.
 
 ### Platforms
 

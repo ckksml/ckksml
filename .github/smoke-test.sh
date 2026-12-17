@@ -26,6 +26,14 @@ for example in quickstart deployment private_bounds; do
   echo "== examples/$example.py"
   wheel-env/bin/python "$examples/$example.py"
 done
+echo "== examples/colab_quickstart.ipynb (its code cells, without the pip install)"
+python -c "
+import json, sys
+cells = json.load(open(sys.argv[1]))['cells']
+print('\n\n'.join(''.join(c['source']) for c in cells
+                  if c['cell_type'] == 'code' and not ''.join(c['source']).startswith('!')))" \
+  "$examples/colab_quickstart.ipynb" > notebook.py
+wheel-env/bin/python -W error::UserWarning notebook.py
 
 python -m venv sdist-env
 sdist-env/bin/pip install -q --upgrade pip

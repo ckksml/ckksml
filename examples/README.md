@@ -1,10 +1,11 @@
 # Examples
 
-Each script runs on its own with the datasets shipped in scikit-learn and executes under encryption at 128-bit
+Each example runs on its own with the datasets shipped in scikit-learn and executes under encryption at 128-bit
 security.
 
-| Script | What it shows | Time |
+| Example | What it shows | Time |
 |---|---|---|
+| `colab_quickstart.ipynb` ([open in Colab](https://colab.research.google.com/github/ckksml/ckksml/blob/main/examples/colab_quickstart.ipynb)) | the whole path in a notebook: training, compilation, keys, encryption by the client, computation by the server, decryption | about 2 min in Colab |
 | `quickstart.py` | a logistic regression predicting in the clear, in simulation and on ciphertexts | about 15 s |
 | `deployment.py` | model owner, client and server, each with only its own archive and keys | about 10 s |
 | `private_bounds.py` | a decision tree whose calibration box is computed with differential privacy | about 1.5 min |
