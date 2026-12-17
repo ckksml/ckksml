@@ -16,6 +16,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler as SkStandardScaler
 from sklearn.utils.validation import check_is_fitted
 
+import ckksml
 import ckksml.sklearn as cs
 from ckksml.deployment import FHEModelClient, FHEModelDev, FHEModelServer
 
@@ -53,8 +54,20 @@ def test_not_compiled_error(data):
     X, y = data
     model = cs.LogisticRegression(ckks_params=FAST).fit(X, y)
     for fhe in ("simulate", "execute"):
-        with pytest.raises(AttributeError, match="call compile"):
+        with pytest.raises(ckksml.NotCompiledError, match="call compile"):
             model.predict(X[:2], fhe=fhe)
+    assert issubclass(ckksml.NotCompiledError, AttributeError)
+
+
+def test_compile_chains_like_fit(data):
+    X, y = data
+    model = cs.LogisticRegression(ckks_params=FAST)
+    assert model.fit(X, y).compile(X) is model
+    assert model.fit(X, y).compile(X).predict(X[:4], fhe="simulate").shape == (4,)
+    with pytest.raises(ValueError, match="at least one sample"):
+        model.compile(X[:0])
+    with pytest.warns(UserWarning, match="calibrates the input range on 3 sample"):
+        model.compile(X[:3])
 
 
 def test_single_sample_hint(data):

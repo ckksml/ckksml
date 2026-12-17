@@ -35,6 +35,7 @@ from sklearn.utils.validation import check_is_fitted
 from .ckks.backend import DepthTracker, NumpyBackend, OpenFHEBackend, Tracked
 from .ckks.context import CKKSContext
 from .ckks.params import CKKSParams
+from .common.exceptions import NotCompiledError
 from .common.fhe_mode import FheMode
 from .common.utils import to_numpy_2d
 
@@ -214,6 +215,8 @@ def _feature_names_hook(kind):
     return decorate
 
 
+_FEW_CALIBRATION_SAMPLES = 10   # compile on fewer samples warns that the calibrated range is narrow
+
 _FIT_METHODS = ("fit", "fit_transform", "fit_predict")
 _CHECKED_METHODS = ("predict", "predict_proba", "predict_log_proba", "decision_function", "transform",
                     "score_samples", "score", "compile", "partial_fit")
@@ -291,7 +294,9 @@ class BaseCKKSEstimator(BaseEstimator):
     def __getattr__(self, name: str):
         # expose the fitted attributes of the wrapped model (coef_, classes_, n_features_in_, ...)
         if name == "program_":
-            raise AttributeError(f"{type(self).__name__} is not compiled; call compile(X) first")
+            raise NotCompiledError(
+                f"{type(self).__name__} is not compiled: call compile(X_train) before an encrypted prediction "
+                f"(fhe='simulate' or 'execute'); fhe='disable' needs only fit.")
         if name.endswith("_") and not name.startswith("__") and "sklearn_model_" in self.__dict__:
             return getattr(self.__dict__["sklearn_model_"], name)
         raise AttributeError(f"{type(self).__name__!s} has no attribute {name!r}")
@@ -403,7 +408,7 @@ class BaseCKKSEstimator(BaseEstimator):
     def _make_program(self, X_calib: np.ndarray):
         raise NotImplementedError
 
-    def compile(self, X, **_ignored) -> CKKSCircuit:
+    def compile(self, X, **_ignored):
         """Calibrate on representative data, build the CKKS program and size the crypto context.
 
         1. ``_make_program``: model constants, input box, polynomial approximations (on calibrated
@@ -412,14 +417,26 @@ class BaseCKKSEstimator(BaseEstimator):
         3. choose scale / ring dimension (smallest secure N) -> ``CKKSContext``;
         4. second dry run with the real slot count -> rotation keys actually needed.
         Key generation is lazy (first ``execute``) or explicit via ``fhe_circuit_.keygen()``.
+
+        ``X`` sets the input range that encrypted predictions accept; the training data is the usual
+        choice. Returns the estimator itself, as ``fit`` does, so calls can be chained:
+        ``model.fit(X, y).compile(X).predict(X_new, fhe="execute")``. The compiled circuit is
+        ``fhe_circuit_``.
         """
         self.check_model_is_fitted()
         X = to_numpy_2d(X, **self._input_rules())
+        if len(X) == 0:
+            raise ValueError("compile(X) needs at least one sample to calibrate the input range; pass the "
+                             "training data.")
+        if len(X) < _FEW_CALIBRATION_SAMPLES:
+            warnings.warn(f"compile(X) calibrates the input range on {len(X)} sample(s). Encrypted predictions clip "
+                          "inputs to that range, so new data will often be clipped; pass the training data.",
+                          UserWarning, stacklevel=2)
         t0 = time.perf_counter()
         program = self._make_program(X)
         self.fhe_circuit_ = self._build_circuit(program)
         self.compile_time_ = time.perf_counter() - t0
-        return self.fhe_circuit_
+        return self
 
     def _build_circuit(self, program) -> CKKSCircuit:
         """Exact depth by dry run, crypto context, then the rotation keys the program needs."""
@@ -450,7 +467,9 @@ class BaseCKKSEstimator(BaseEstimator):
     def _check_compiled(self):
         if getattr(self, "fhe_circuit_", None) is None:
             if "program_" not in self.__dict__:
-                raise AttributeError(f"{type(self).__name__} is not compiled; call compile(X) first")
+                raise NotCompiledError(
+                f"{type(self).__name__} is not compiled: call compile(X_train) before an encrypted prediction "
+                f"(fhe='simulate' or 'execute'); fhe='disable' needs only fit.")
             self.fhe_circuit_ = self._build_circuit(self.program_)   # after unpickling
 
     # ------------------------------------------------------------------ inference

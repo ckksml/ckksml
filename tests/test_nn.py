@@ -39,8 +39,8 @@ def test_poly2_is_cheaper_than_relu(binary_data):
     kw = dict(COMMON, module__n_layers=3)
     relu = ct.NeuralNetClassifier(module__activation_function=nn.ReLU, **kw).fit(Xtr, ytr)
     poly = ct.NeuralNetClassifier(module__activation_function=Poly2, **kw).fit(Xtr, ytr)
-    d_relu = relu.compile(Xtr).describe()["program_depth"]
-    d_poly = poly.compile(Xtr).describe()["program_depth"]
+    d_relu = relu.compile(Xtr).fhe_circuit_.describe()["program_depth"]
+    d_poly = poly.compile(Xtr).fhe_circuit_.describe()["program_depth"]
     assert d_poly == 5 and d_relu >= 13
 
 

@@ -28,6 +28,10 @@ First release.
   (`sklearn_model_`, the fitted scikit-learn model, and `fhe_circuit_`, the compiled circuit), and fitting on a
   DataFrame records `feature_names_in_`, with scikit-learn's warning and error when later inputs have no
   names or different ones.
+- `compile(X)` returns the estimator, as `fit` does, so `model.fit(X, y).compile(X).predict(X_new,
+  fhe="execute")` works; the circuit is `fhe_circuit_`. An encrypted prediction before `compile` raises
+  `ckksml.NotCompiledError`, a subclass of scikit-learn's `NotFittedError`, and `compile` warns when it
+  calibrates the input range on fewer than ten samples.
 - Inputs follow scikit-learn's rules: 1D arrays (except for `IsotonicRegression`), sparse matrices and
   complex values are refused with scikit-learn's messages, and an unfitted model raises `NotFittedError`.
 - Compiled estimators can be pickled (pickle, joblib); the OpenFHE context is rebuilt, with new keys, at the
