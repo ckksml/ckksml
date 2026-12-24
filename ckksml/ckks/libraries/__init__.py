@@ -7,6 +7,8 @@ openfhe    ckksml-openfhe       the default; every model, every parameter, rings
            (or openfhe)
 seal       seal-python          Microsoft SEAL; Linux, macOS and Windows wheels; rings up to 2^15 (about 20
                                 levels), 128/192/256-bit classical security, no sparse packing in the library
+lattigo    ckksml-lattigo       Tune Insight's Lattigo (Go) through a C bridge; rings up to 2^17 with several
+                                special primes, 128/192/256-bit classical security
 =========  ===================  ==================================================================================
 
 A model uses ``CKKSParams(backend=...)`` when it is set. Otherwise the ``CKKSML_BACKEND`` environment variable, and
@@ -21,14 +23,15 @@ import os
 
 from .base import CKKSLibrary, LibraryContext
 
-#: name -> (module, class, module that must be importable)
+#: name -> (module, class, modules of which one must be importable, environment variable that also counts)
 _REGISTRY = {
-    "openfhe": ("ckksml.ckks.libraries.openfhe", "OpenFHELibrary", ("ckksml_openfhe", "openfhe")),
-    "seal": ("ckksml.ckks.libraries.seal", "SEALLibrary", ("seal",)),
+    "openfhe": ("ckksml.ckks.libraries.openfhe", "OpenFHELibrary", ("ckksml_openfhe", "openfhe"), None),
+    "seal": ("ckksml.ckks.libraries.seal", "SEALLibrary", ("seal",), None),
+    "lattigo": ("ckksml.ckks.libraries.lattigo", "LattigoLibrary", ("ckksml_lattigo",), "CKKSML_LATTIGO_LIBRARY"),
 }
 
 #: order in which an installed library is picked when none is named
-PREFERENCE = ("openfhe", "seal")
+PREFERENCE = ("openfhe", "lattigo", "seal")
 
 BACKENDS = tuple(_REGISTRY)
 
@@ -36,7 +39,8 @@ _INSTANCES: dict[str, CKKSLibrary] = {}
 
 
 def _installed(name: str) -> bool:
-    return any(importlib.util.find_spec(m) is not None for m in _REGISTRY[name][2])
+    _, _, modules, env = _REGISTRY[name]
+    return bool(env and os.environ.get(env)) or any(importlib.util.find_spec(m) is not None for m in modules)
 
 
 def available_backends() -> list[str]:
@@ -54,8 +58,8 @@ def default_backend() -> str:
     for name in PREFERENCE:
         if _installed(name):
             return name
-    raise ImportError("ckksml found no CKKS library. Install one: pip install ckksml-openfhe (Linux, macOS, "
-                      "Windows) or pip install seal-python (Linux, macOS, Windows). "
+    raise ImportError("ckksml found no CKKS library. Install one: pip install ckksml-openfhe, "
+                      "pip install ckksml-lattigo or pip install seal-python. "
                       "See https://github.com/ckksml/ckksml#platforms.")
 
 
@@ -66,7 +70,7 @@ def get_library(name: str | None = None) -> CKKSLibrary:
         raise ValueError(f"Unknown CKKS backend {name!r}; choose one of {list(BACKENDS)}")
     lib = _INSTANCES.get(name)
     if lib is None:
-        module, cls, _ = _REGISTRY[name]
+        module, cls, _, _ = _REGISTRY[name]
         lib = getattr(importlib.import_module(module), cls)()
         lib.load()
         _INSTANCES[name] = lib

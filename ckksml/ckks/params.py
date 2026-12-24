@@ -23,7 +23,7 @@ KEY_SWITCH_TECHNIQUES = ("HYBRID", "BV")
 SECRET_KEY_DISTS = ("UNIFORM_TERNARY", "SPARSE_TERNARY", "GAUSSIAN")
 
 #: names accepted by ``CKKSParams.backend`` (the registry lives in ``ckksml.ckks.libraries``)
-BACKEND_NAMES = ("openfhe", "seal")
+BACKEND_NAMES = ("openfhe", "seal", "lattigo")
 
 
 @dataclass
@@ -51,8 +51,8 @@ class CKKSParams:
             on the dev machine; see ckksml/_threads.py). An explicit value is applied best-effort. SEAL runs on
             one thread.
         extra: free-form values kept with the parameters.
-        backend: CKKS library that runs the model: ``"openfhe"`` or ``"seal"``. ``None`` = the ``CKKSML_BACKEND``
-            environment variable, else the first installed library (OpenFHE, then SEAL).
+        backend: CKKS library that runs the model: ``"openfhe"``, ``"lattigo"`` or ``"seal"``. ``None`` = the
+            ``CKKSML_BACKEND`` environment variable, else the first installed library (in that order).
     """
 
     security_level: str = "128_classic"

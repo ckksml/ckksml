@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from ..common.memory import check_key_memory
 from .libraries import CKKSLibrary, get_library
 from .params import CKKSParams
 
@@ -45,7 +46,7 @@ def select_scale(params: CKKSParams, depth: int, max_abs_value: float = 1.0,
         if ring is None:
             raise ValueError(f"No secure {lib.name} ring for depth={depth} with scaling_mod_size={scale} at "
                              f"security {params.security_level}; reduce the depth or the scale"
-                             + ("; the openfhe backend has larger rings" if lib.name != "openfhe" else ""))
+                             + ("; the openfhe and lattigo backends have larger rings" if lib.name == "seal" else ""))
         return {"scale": scale, "ring_dim": ring}
     scales = sorted({int(s) for s in params.scale_candidates if s < params.first_mod_size and s <= max_scale})
     # The ring dimension never decreases when the scale grows (the modulus grows with it). The smallest
@@ -56,7 +57,8 @@ def select_scale(params: CKKSParams, depth: int, max_abs_value: float = 1.0,
         raise ValueError(f"No CKKS parameters satisfy depth={depth} and values up to {max_abs_value:.3g} "
                          f"(scale <= {max_scale} bits) at security {params.security_level} with the {lib.name} "
                          "backend; consider standardizing the inputs/targets, adding smaller scale_candidates"
-                         + (" or the openfhe backend, which has larger rings" if lib.name != "openfhe" else ""))
+                         + (" or the openfhe or lattigo backend, which have larger rings" if lib.name == "seal"
+                            else ""))
     for s in reversed(scales):
         if lib.ring_dim(params, depth, s) == n_min:
             return {"scale": s, "ring_dim": n_min}
@@ -121,6 +123,9 @@ class CKKSContext:
     def keygen(self, force: bool = False):
         if self.lib.has_keys and not force:
             return self.keys
+        check_key_memory(self.lib.estimate_key_bytes(len(self.rotations)),
+                         f"The evaluation keys of this model ({len(self.rotations)} rotations, ring {self.ring_dim}, "
+                         f"depth {self.depth}, {self.library.name} backend)")
         t0 = time.perf_counter()
         self.lib.keygen(self.rotations)
         self.keygen_time = time.perf_counter() - t0

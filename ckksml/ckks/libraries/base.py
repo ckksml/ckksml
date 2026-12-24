@@ -94,6 +94,10 @@ class LibraryContext:
     secret_key = None
 
     # ------------------------------------------------------------------ keys
+    def estimate_key_bytes(self, n_rotations: int) -> int | None:
+        """Memory of the relinearization key and ``n_rotations`` rotation keys, or None when unknown."""
+        return None
+
     def keygen(self, rotations: Sequence[int]) -> None:
         """Create the secret, public, relinearization and rotation keys (replacing existing ones)."""
         raise NotImplementedError

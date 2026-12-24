@@ -29,6 +29,7 @@ import numpy as np
 
 from ..backend import Backend, _is_const, _scalar_of
 from ..params import CKKSParams
+from ._rns import modulus_bits, modulus_chain
 from .base import CKKSLibrary, LibraryContext
 
 SECURITY = {"128_classic": "tc128", "192_classic": "tc192", "256_classic": "tc256", "none": "none"}
@@ -57,82 +58,12 @@ def _module():
 
 
 # ----------------------------------------------------------------------------- primes
-_MR_BASES = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37)
-
-
-def _is_prime(n: int) -> bool:
-    """Deterministic Miller-Rabin for n < 3.3e24 (all 64-bit integers)."""
-    if n < 2:
-        return False
-    for p in _MR_BASES:
-        if n % p == 0:
-            return n == p
-    d, r = n - 1, 0
-    while d % 2 == 0:
-        d //= 2
-        r += 1
-    for a in _MR_BASES:
-        x = pow(a, d, n)
-        if x in (1, n - 1):
-            continue
-        for _ in range(r - 1):
-            x = x * x % n
-            if x == n - 1:
-                break
-        else:
-            return False
-    return True
-
-
-def _largest_prime_below(bound: int, step: int, used: set[int]) -> int:
-    """Largest prime q = 1 mod step with q < bound, not in ``used``."""
-    q = (bound - 1) // step * step + 1
-    while q >= bound:
-        q -= step
-    while q > step:
-        if q not in used and _is_prime(q):
-            return q
-        q -= step
-    raise ValueError(f"no prime = 1 mod {step} below {bound}")
-
-
-def _nearest_prime(target: float, step: int, used: set[int]) -> int:
-    """The prime q = 1 mod step nearest to ``target``, not in ``used``."""
-    base = int(round((target - 1) / step)) * step + 1
-    for k in range(0, 1 << 20):
-        for q in ((base + k * step, base - k * step) if k else (base,)):
-            if q > step and q not in used and _is_prime(q):
-                return q
-    raise ValueError(f"no prime = 1 mod {step} near {target:.4g}")
-
-
 @lru_cache(maxsize=256)
 def _chain(ring_dim: int, depth: int, scale_bits: int,
            first_mod_bits: int) -> tuple[tuple[int, ...], tuple[float, ...]]:
     """(primes, scales): primes = (q0, q1, ..., q_depth, special); scales[l] = Delta_l of level l (0..depth)."""
-    step = 2 * ring_dim
-    used: set[int] = set()
-    special = _largest_prime_below(1 << SPECIAL_PRIME_BITS, step, used)
-    used.add(special)
-    q0 = _largest_prime_below(1 << first_mod_bits, step, used)
-    used.add(q0)
-    scales = [0.0] * (depth + 1)
-    data = [0] * (depth + 1)
-    scales[depth] = float(2 ** scale_bits)
-    for level in range(depth, 0, -1):
-        q = _nearest_prime(scales[level], step, used)
-        used.add(q)
-        data[level] = q
-        scales[level - 1] = scales[level] * scales[level] / q
-    data[0] = q0
-    return tuple(data) + (special,), tuple(scales)
-
-
-def _bits(primes: Sequence[int]) -> int:
-    product = 1
-    for q in primes:
-        product *= q
-    return product.bit_length()
+    q, p, scales = modulus_chain(ring_dim, depth, scale_bits, first_mod_bits, (SPECIAL_PRIME_BITS,))
+    return q + p, scales
 
 
 # ----------------------------------------------------------------------------- library
@@ -187,7 +118,7 @@ class SEALLibrary(CKKSLibrary):
                 primes, _ = _chain(n, int(depth), int(scale), int(params.first_mod_size))
             except ValueError:
                 continue
-            if params.security_level != "none" and _bits(primes) > seal.CoeffModulus.MaxBitCount(n, sec):
+            if params.security_level != "none" and modulus_bits(primes) > seal.CoeffModulus.MaxBitCount(n, sec):
                 continue
             return n
         return None
@@ -266,6 +197,11 @@ class SEALContext(LibraryContext):
         return pt
 
     # ------------------------------------------------------------------ keys
+    def estimate_key_bytes(self, n_rotations: int) -> int:
+        # one special prime: a key holds (L + 1) pairs of polynomials over L + 2 primes
+        primes = self.depth + 1
+        return (1 + int(n_rotations)) * 2 * primes * (primes + 1) * self.ring_dim * 8
+
     def keygen(self, rotations: Sequence[int]) -> None:
         seal = _module()
         kg = seal.KeyGenerator(self.context)

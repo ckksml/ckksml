@@ -173,3 +173,88 @@ def test_seal_says_when_a_model_is_too_deep(iris_data):
     m = cs.KNeighborsClassifier(n_neighbors=3, ckks_params=params).fit(Xtr, ytr)
     with pytest.raises(ValueError, match="openfhe"):
         m.compile(Xtr)
+
+
+# ----------------------------------------------------------------------------- modulus chain, memory guard
+def test_modulus_chain_is_exact_and_secure():
+    from ckksml.ckks.libraries._rns import max_modulus_bits, modulus_bits, modulus_chain
+
+    q, p, scales = modulus_chain(1 << 14, 10, 40, 60, (61, 61))
+    assert len(q) == 11 and len(p) == 2 and len(set(q + p)) == 13
+    assert all(x % (2 << 14) == 1 for x in q[1:] + p)                  # NTT-friendly data and special primes
+    assert max(abs(np.log2(s) - 40) for s in scales) < 1e-4
+    for level in range(1, 11):                                          # Delta_{l-1} = Delta_l^2 / q_l
+        assert abs(scales[level - 1] - scales[level] ** 2 / q[level]) / scales[level - 1] < 1e-12
+    assert max_modulus_bits(1 << 15, "128_classic") == 881
+    assert max_modulus_bits(1 << 17, "256_classic") == 1866
+    assert max_modulus_bits(1 << 15, "none") is None
+    assert modulus_bits(q + p) > 11 * 40
+
+
+def test_key_memory_guard(monkeypatch):
+    from ckksml.common import memory
+
+    monkeypatch.setattr(memory, "physical_memory_bytes", lambda: 8 << 30)
+    memory.check_key_memory(4 << 30, "keys")                            # 4 GiB of 8: allowed
+    memory.check_key_memory(None, "keys")                               # unknown size: allowed
+    with pytest.raises(MemoryError, match="12.0 GiB"):
+        memory.check_key_memory(12 << 30, "keys")
+    monkeypatch.setenv("CKKSML_SKIP_MEMORY_CHECK", "1")
+    memory.check_key_memory(12 << 30, "keys")
+    monkeypatch.setattr(memory, "physical_memory_bytes", lambda: None)
+    monkeypatch.delenv("CKKSML_SKIP_MEMORY_CHECK")
+    memory.check_key_memory(12 << 30, "keys")                           # memory unknown: allowed
+
+
+# ----------------------------------------------------------------------------- Lattigo
+HAS_LATTIGO = "lattigo" in INSTALLED
+needs_lattigo = pytest.mark.skipif(not HAS_LATTIGO, reason="ckksml-lattigo is not installed")
+
+
+@needs_lattigo
+def test_lattigo_key_switching_layout():
+    from ckksml.ckks.libraries._rns import max_modulus_bits, modulus_bits, modulus_chain
+    from ckksml.ckks.libraries.lattigo import SPECIAL_PRIME_BITS
+
+    lib = get_library("lattigo")
+    for depth in (2, 10, 24, 40):
+        n, n_special = lib.layout(CKKSParams(backend="lattigo"), depth, 40)
+        q, p, _ = modulus_chain(n, depth, 40, 60, (SPECIAL_PRIME_BITS,) * n_special)
+        assert modulus_bits(q + p) <= max_modulus_bits(n, "128_classic")
+        smaller = lib.layout(CKKSParams.insecure_test(ring_dim=n // 2, backend="lattigo"), depth, 40)
+        assert smaller is not None                                       # the ring, not the code, sets the limit
+    # shallow programs: the smallest ring and one digit
+    assert lib.layout(CKKSParams(backend="lattigo"), 2, 40) == (1 << 13, 1)
+    # depth 40: N = 2^16 would need 41 digits (a 1.8 GB key); N = 2^17 with 2 digits has 7 times fewer coefficients
+    assert lib.layout(CKKSParams(backend="lattigo"), 40, 40) == (1 << 17, 21)
+    # a fixed number of digits gives ceil((L + 1) / dnum) special primes
+    _, n_special = lib.layout(CKKSParams(backend="lattigo", num_large_digits=2), 9, 40)
+    assert n_special == 5
+    assert lib.ring_dim(CKKSParams(backend="lattigo"), 400, 40) is None
+
+
+@needs_lattigo
+def test_lattigo_refuses_what_it_does_not_support(binary_data):
+    Xtr, _, ytr, _ = binary_data
+    for bad in ({"scaling_technique": "FIXEDAUTO"}, {"key_switch_technique": "BV"}, {"batch_size": 24}):
+        m = cs.LogisticRegression(ckks_params=dict(_params("lattigo"), **bad)).fit(Xtr, ytr)
+        with pytest.raises(ValueError, match="lattigo backend does not support"):
+            m.compile(Xtr)
+
+
+@needs_lattigo
+def test_lattigo_frees_its_objects(binary_data):
+    import gc
+
+    from ckksml.ckks.libraries.lattigo import _native
+
+    Xtr, Xte, ytr, _ = binary_data
+    lib = _native()
+    gc.collect()
+    before = lib.ckl_count()
+    m = cs.LogisticRegression(ckks_params=_params("lattigo")).fit(Xtr, ytr).compile(Xtr)
+    m.predict_proba(Xte[:4], fhe="execute")
+    m.predict_proba(Xte[:4], fhe="execute")
+    del m
+    gc.collect()
+    assert lib.ckl_count() == before
