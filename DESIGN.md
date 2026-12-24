@@ -29,7 +29,9 @@ ckksml/
   ckks/context.py      CKKSContext: parameter selection, key generation, encryption, decryption
   ckks/approx.py       Chebyshev interpolants, composite sign polynomials, depth tables
   ckks/backend.py      Backend operations, generic polynomial algorithms; NumpyBackend, DepthTracker
-  ckks/libraries/      one module per CKKS library: the interface (base.py), openfhe.py, seal.py
+  ckks/libraries/      one module per CKKS library: the interface (base.py), openfhe.py, seal.py, lattigo.py;
+                       _rns.py, the modulus chain of SEAL and Lattigo
+  common/memory.py     physical memory, and the check before key generation
   programs/            encrypted programs, independent of the library a model comes from
     core.py            input box, packing layouts, CKKSProgram
     linear.py          linear models and their output heads
@@ -42,6 +44,7 @@ ckksml/
   torch/               ckksml.torch: NeuralNet* (needs torch); _skorch.py reads the module of a skorch net
   nn.py                polynomial activation functions (Square, Poly2), also exported by ckksml.torch
   deployment.py        FHEModelDev, FHEModelClient, FHEModelServer
+native/lattigo/        bridge.go, the C library over Lattigo, and the ckksml-lattigo package that ships it
 ```
 
 ### 2.1 One program, three backends
@@ -53,7 +56,7 @@ power-basis polynomials, rotations). Three backends execute it:
 | Backend | Used by | Values |
 |---|---|---|
 | `NumpyBackend` | `fhe="simulate"` | numpy vectors of slot values |
-| `OpenFHEBackend`, `SEALBackend` | `fhe="execute"` | CKKS ciphertexts |
+| `OpenFHEBackend`, `SEALBackend`, `LattigoBackend` | `fhe="execute"` | CKKS ciphertexts |
 | `DepthTracker` | `compile` | number of consumed levels |
 
 Simulation and execution evaluate the same polynomials on the same packed data, so their results
@@ -91,19 +94,22 @@ the input, use a constant shift.
 ring dimension for a depth and a scaling factor, and creates or loads a context. `LibraryContext` holds the keys,
 encrypts and decrypts, serializes the context, keys and ciphertexts for deployment, and returns the evaluator
 that runs programs on ciphertexts. A model chooses its library with `CKKSParams(backend=...)`; without it, the
-environment variable `CKKSML_BACKEND` or the first installed library (OpenFHE, then SEAL) is used. Deployment
+environment variable `CKKSML_BACKEND` or the first installed library (OpenFHE, then Lattigo, then SEAL) is used. Deployment
 files record the backend, and clients and servers refuse payloads from another one.
 
 Libraries were chosen among those that implement CKKS, are used in the research community and are maintained.
 OpenFHE is the default: it has bootstrapping, rings up to 2^17 and a polynomial evaluator. Microsoft SEAL adds
-wheels for macOS and Windows. Lattigo (Go) is the next candidate; it needs a bridge to Python.
+wheels for macOS and Windows. Lattigo (Tune Insight, Go) has rings up to 2^17 with several special primes and
+builds on every platform Go supports; it reaches Python through a C bridge.
+
+SEAL and Lattigo take the primes from the application, and ckksml uses the same modulus chain for both
+(`_rns.py`): the data primes are chosen from the top level down, each the free prime (= 1 mod 2N) nearest to
+the scale of its level, and the scale of the level below is Delta_{l-1} = Delta_l^2 / q_l. Every ciphertext at
+level l has exactly the scale Delta_l, as with OpenFHE's FLEXIBLEAUTO, and the scales stay within 1e-4 bits of
+2^scale. Security is checked against the HE standard table for ternary secrets (extended to 2^16 and 2^17 as in
+OpenFHE) for Lattigo, and by SEAL itself for SEAL.
 
 SEAL provides the CKKS primitives and leaves the rest to the application. `seal.py` supplies:
-
-- the modulus chain: SEAL takes the primes from the application. The data primes are chosen from the top
-  level down, each the free prime (= 1 mod 2N) nearest to the scale of its level, and the scale of the level
-  below is Delta_{l-1} = Delta_l^2 / q_l. Every ciphertext at level l has exactly the scale Delta_l, as with
-  OpenFHE's FLEXIBLEAUTO, and the scales stay within 1e-4 bits of 2^scale.
 - level and scale alignment: an operand at a higher level is brought down by dropping primes and one
   multiplication by 1 at a chosen scale, which the depth analysis already counts.
 - polynomials: SEAL has no polynomial evaluator, so `Backend` implements baby-step giant-step evaluation of
@@ -118,6 +124,24 @@ SEAL supports the classical security levels only, rings up to 2^15 (about 20 lev
 no bootstrapping. Its key switching uses one special prime, so an evaluation key holds L x (L + 1) polynomials
 for L primes; ckksml caps the depth at 24 levels with SEAL even for insecure test parameters, where a deep model
 would otherwise need gigabytes per rotation key; a model that needs more fails at `compile` with a message that suggests OpenFHE.
+
+Lattigo is used through `native/lattigo/bridge.go`, a C library built with `go build -buildmode=c-shared` and
+shipped as the `ckksml-lattigo` package (one wheel per platform, independent of the Python version). Lattigo
+objects stay on the Go side behind integer handles; a Python wrapper frees its handle when it is collected, and
+every call holds its operands in local variables until it returns. `lattigo.py` uses the scheme like `seal.py`
+(explicit scales, alignment by a multiplication by 1, generic polynomial algorithms, repeated vectors for small
+batches) with two differences:
+
+- key switching uses ceil((L + 1) / dnum) special primes of 61 bits, so an evaluation key holds dnum x (L + 1 + #P)
+  polynomials. ckksml takes the smallest secure ring and then the fewest digits that fit it, from dnum = 3 (the
+  default of OpenFHE's HYBRID key switching); `num_large_digits` fixes dnum. Rings of 2^16 and 2^17 make the deep
+  programs (k-NN, ensembles with labels) possible.
+- a scalar c multiplies a ciphertext as the integer round(c * Delta_l), which needs no encoding, and a weighted
+  sum is one call to the bridge.
+
+Before key generation, ckksml estimates the memory of the evaluation keys (SEAL and Lattigo) and raises a
+`MemoryError` when it exceeds 75% of the physical memory, instead of letting the machine swap
+(`CKKSML_SKIP_MEMORY_CHECK=1` disables the check).
 
 The Chebyshev coefficients are computed by ckksml with the formula OpenFHE uses (they agree to 1e-15), and the
 sign polynomials are designed against a fixed copy of OpenFHE's depth table, so a model compiles to the same

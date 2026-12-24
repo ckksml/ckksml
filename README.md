@@ -144,11 +144,12 @@ every week.
 
 ### CKKS backends
 
-ckksml runs the same compiled program on two CKKS libraries:
+ckksml runs the same compiled program on three CKKS libraries:
 
 | Backend | Package | Platforms | Notes |
 |---|---|---|---|
 | `openfhe` (default) | `openfhe` | Linux x86-64 (PyPI), any system with Docker | All models; rings up to 2^17 |
+| `lattigo` | `ckksml-lattigo` (built from source with Go for now) | Linux, macOS, Windows | All models; rings up to 2^17 |
 | `seal` | `seal-python`, or `pip install "ckksml[seal]"` | Linux x86-64, macOS on Apple silicon, Windows | Rings up to 2^15 (about 20 levels of 40 bits), one thread |
 
 ckksml uses the first backend that is installed, in the order above. To choose one, pass it in the parameters or
@@ -161,10 +162,17 @@ from ckksml.sklearn import LogisticRegression
 model = LogisticRegression(ckks_params=CKKSParams(backend="seal"))
 ```
 
-The program, its depth and its polynomial approximations are the same on both backends, so a model gives the
+The program, its depth and its polynomial approximations are the same on every backend, so a model gives the
 same simulated predictions whichever library executes it. SEAL has no bootstrapping and its largest secure ring
-is 2^15: a model that needs more levels fails at `compile` with a message that suggests OpenFHE. A deployment
-records its backend, and the client and the server must use the same one.
+is 2^15: a model that needs more levels fails at `compile` with a message that suggests the other backends. A
+deployment records its backend, and the client and the server must use the same one.
+
+The Lattigo backend comes from `native/lattigo`, a small C library over Lattigo written in Go. Until its wheels
+are published, it is installed from a clone of this repository with Go 1.26 and a C compiler:
+
+```bash
+pip install ./native/lattigo
+```
 
 ## Supported models
 

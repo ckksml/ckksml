@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### CKKS backends
+- A library layer (`ckksml/ckks/libraries`) separates the compiled program from the CKKS library that runs it.
+  `CKKSParams(backend=...)` or `CKKSML_BACKEND` chooses the library; otherwise the first installed one of
+  OpenFHE, Lattigo and SEAL is used. Deployment files record the backend.
+- `backend="seal"`: Microsoft SEAL through seal-python (`pip install "ckksml[seal]"`), with wheels for Linux,
+  macOS on Apple silicon and Windows. Rings up to 2^15, at most 24 levels.
+- `backend="lattigo"`: Tune Insight's Lattigo through a C bridge shipped as the `ckksml-lattigo` package
+  (`native/lattigo`; built from source with Go for now). Rings up to 2^17 with several special primes, so the
+  deep models (k-NN, ensembles with encrypted labels) run as on OpenFHE.
+- The polynomial approximations, the Chebyshev coefficients and the sign designs no longer depend on the
+  installed library, so a model compiles to the same program on every backend.
+- OpenFHE is also loaded from the `ckksml-openfhe` wheels when they are installed.
+- Key generation checks the memory the evaluation keys need (SEAL and Lattigo) and raises a `MemoryError`
+  above 75% of the physical memory instead of letting the machine swap; `CKKSML_SKIP_MEMORY_CHECK=1` turns the
+  check off.
+
 ## 0.1.0rc1 (2026-12-17)
 
 First release candidate.
