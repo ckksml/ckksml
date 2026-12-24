@@ -33,8 +33,10 @@ class BuildGo(build_py):
         os.makedirs(os.path.dirname(target), exist_ok=True)
         env = dict(os.environ, CGO_ENABLED="1")
         flags = ["-mod=vendor"] if os.path.isdir(os.path.join(HERE, "vendor")) else []
-        subprocess.run([go, "build", *flags, "-trimpath", "-ldflags=-s -w", "-buildmode=c-shared", "-o", target,
-                        "."], cwd=HERE, env=env, check=True)
+        # -buildvcs=false: no git metadata in the library (reproducible, and git may refuse a checkout owned by
+        # another user, as in build containers)
+        subprocess.run([go, "build", *flags, "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-buildmode=c-shared",
+                        "-o", target, "."], cwd=HERE, env=env, check=True)
         header = os.path.splitext(target)[0] + ".h"
         if os.path.exists(header):
             os.remove(header)
