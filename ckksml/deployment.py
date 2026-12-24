@@ -33,6 +33,7 @@ import json
 import os
 import pickle
 import struct
+import threading
 import zipfile
 from collections.abc import Sequence
 from pathlib import Path
@@ -259,6 +260,9 @@ class FHEModelServer:
         self.lib = _load_context(self.meta, context)
         self.slots = int(self.meta["slots"])
         self._loaded_keys = None
+        # one request at a time: the CKKS library holds one client's evaluation keys, and a request that loaded
+        # other keys while this one runs would compute with the wrong ones
+        self._lock = threading.RLock()
 
     @property
     def cc(self):
@@ -271,6 +275,10 @@ class FHEModelServer:
 
     def load_evaluation_keys(self, serialized_evaluation_keys: bytes):
         """Load a client's evaluation keys; ``run`` calls it and skips keys already loaded."""
+        with self._lock:
+            self._load_evaluation_keys(serialized_evaluation_keys)
+
+    def _load_evaluation_keys(self, serialized_evaluation_keys: bytes):
         if self._loaded_keys == serialized_evaluation_keys:
             return
         header, blobs = _unpack(serialized_evaluation_keys)
@@ -286,8 +294,14 @@ class FHEModelServer:
         self._loaded_keys = serialized_evaluation_keys
 
     def run(self, serialized_encrypted_data: bytes, serialized_evaluation_keys: bytes) -> bytes:
-        """Evaluate the model on the encrypted inputs and return the encrypted outputs."""
-        self.load_evaluation_keys(serialized_evaluation_keys)
+        """Evaluate the model on the encrypted inputs and return the encrypted outputs.
+
+        Requests from several threads are safe and run one after the other; each one uses every core."""
+        with self._lock:
+            return self._run(serialized_encrypted_data, serialized_evaluation_keys)
+
+    def _run(self, serialized_encrypted_data: bytes, serialized_evaluation_keys: bytes) -> bytes:
+        self._load_evaluation_keys(serialized_evaluation_keys)
         header, blobs = _unpack(serialized_encrypted_data)
         if header.get("kind") != "input":
             raise ValueError("Not an encrypted-input payload")

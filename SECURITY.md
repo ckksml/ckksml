@@ -29,7 +29,8 @@ possible, a script that reproduces the problem. You will get an answer within 14
   owner takes part in each decryption. The server and the owners are assumed to follow the protocol, and the
   server not to collude with an owner: a server allied with an owner could ask every owner for decryption shares
   of another owner's ciphertexts, aimed at its ally, and no owner can tell such ciphertexts from results. An owner
-  alone learns only its own predictions; the server alone learns nothing. Decryption shares carry Gaussian noise
+  alone learns only its own predictions and how many samples each owner sent; the server alone learns those
+  counts and nothing else. Decryption shares carry Gaussian noise
   (standard deviation 2^30 by default, `noise_flooding_bits`) that hides each owner's key share.
 - **Bootstrapping (Lattigo).** It uses Lattigo's default circuit at 128-bit security; its precision (about 24
   bits) is below that of a computation without bootstrapping. The bound of the model's values that it needs is

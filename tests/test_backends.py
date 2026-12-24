@@ -427,3 +427,62 @@ def test_lattigo_key_sizes_match_the_serialized_keys(binary_data):
     assert sizes["relin_key_bytes"] == len(blobs[0])
     assert sizes.get("rotation_keys_bytes", 0) == (len(blobs[1]) if len(blobs) > 1 else 0)
     assert sizes["public_key_bytes"] == len(lib.save_public_key())
+
+
+@needs_lattigo
+def test_lattigo_refuses_malformed_data():
+    """What a client or a party sends is checked before Lattigo reads it: a short coefficient row would make its
+    arithmetic run past the end of a buffer, and a size header larger than the data would allocate it anyway."""
+    import struct
+
+    from ckksml.ckks.libraries.lattigo import LattigoContext, LattigoLibrary, pack_messages
+
+    n = 1 << 12
+    ctx = LattigoContext(LattigoLibrary(), n, 2, 40, 60, 1, "none", 8)
+    ctx.keygen([1])
+    data = ctx.save_ciphertext(ctx.encrypt(np.arange(8.0)))
+    np.testing.assert_allclose(ctx.decrypt(ctx.load_ciphertext(data))[:8], np.arange(8.0), atol=1e-6)
+
+    row = data.index(struct.pack("<Q", n))                              # the length of the first coefficient row
+    short = data[:row] + struct.pack("<Q", n - 1) + data[row + 8: row + 8 + (n - 1) * 8] + data[row + 8 + n * 8:]
+    huge = data[:row] + struct.pack("<Q", 1 << 40) + data[row + 8:]
+    for bad, match in ((short, "coefficient row of 4095"), (huge, "exceeds"), (data + b"\0", "trailing"),
+                       (data[:-8], "malformed"), (b"", "malformed")):
+        with pytest.raises(RuntimeError, match=match):
+            ctx.load_ciphertext(bad)
+
+    pk = ctx.save_public_key()
+    row = pk.index(struct.pack("<Q", n))
+    with pytest.raises(RuntimeError, match="exceeds"):
+        ctx.load_keys(pk[:row] + struct.pack("<Q", 1 << 40) + pk[row + 8:], ctx.save_secret_key())
+    evk = ctx.save_evaluation_keys()
+    for i, blob in enumerate(evk):
+        row = blob.index(struct.pack("<Q", n))
+        bad = list(evk)
+        bad[i] = blob[:row] + struct.pack("<Q", n - 1) + blob[row + 8: row + 8 + (n - 1) * 8] + blob[row + 8 + n * 8:]
+        with pytest.raises(RuntimeError, match="coefficient row of 4095"):
+            ctx.load_evaluation_keys(bad)
+    with pytest.raises(RuntimeError, match="more parts than bytes"):
+        ctx.mp_server_round1(bytes(32), [], [b"\xff\xff\xff\xff", b"\xff\xff\xff\xff"])
+    with pytest.raises(RuntimeError, match="malformed|exceeds"):
+        ctx.mp_server_round1(bytes(32), [], [pack_messages([b"\x01" * 24] * 3)] * 2)
+
+
+@needs_lattigo
+def test_lattigo_errors_keep_their_own_message():
+    """Calls that fail on several threads at once each report their own error."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ckksml.ckks.libraries.lattigo import LattigoContext, LattigoLibrary
+
+    ctx = LattigoContext(LattigoLibrary(), 1 << 12, 2, 40, 60, 1, "none", 8)
+
+    def load(i):
+        try:
+            ctx.load_ciphertext(b"x" * i)
+        except RuntimeError as exc:
+            return str(exc)
+
+    with ThreadPoolExecutor(8) as pool:
+        messages = list(pool.map(load, range(1, 200)))
+    assert all(m and m.startswith("Lattigo: malformed") for m in messages)

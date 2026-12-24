@@ -300,8 +300,8 @@ key share costs about three decimal places at the default 40-bit scale (`scaling
 - Decrypted results must stay with the client, since CKKS decryptions returned to the server can leak the
   secret key.
 - With several data owners (`ckksml.multiparty`), the server and the owners follow the protocol and the server
-  does not collude with an owner. An owner alone learns only its own predictions, and the server alone learns
-  nothing.
+  does not collude with an owner. An owner alone learns only its own predictions and how many samples each owner
+  sent; the server alone learns those counts and nothing else.
 - The model is only partly protected against the client, which decrypts approximate values and could learn
   about the model from its queries, as with any prediction API.
 - The input range is public to the client. By default it holds the minimum and maximum of each feature in the

@@ -2,7 +2,7 @@
 //
 // Every Lattigo object (context, plaintext, ciphertext) lives in a table on the Go side and is named by a handle, a
 // positive 64-bit integer, so no Go pointer crosses into C. Functions return 0 on success and -1 on failure, with the
-// message in ckl_last_error. Byte buffers are allocated with malloc and released by ckl_buffer_free.
+// message, by the code the call returned, in ckl_last_error. Byte buffers are allocated with malloc and released by ckl_buffer_free.
 //
 // Scales are explicit: the caller (Python) gives the scale of every encoding and sets the canonical scale of a level
 // after each rescale, as the SEAL backend does, so that operands at the same level always have the same scale.
@@ -72,8 +72,12 @@ var (
 	mu      sync.Mutex
 	objects = map[uint64]any{}
 	next    uint64
-	lastErr string
+	errs    = map[C.int]string{} // messages of failed calls, by the code the call returned
+	lastErr C.int
 )
+
+// maxErrs bounds the messages kept for codes that nobody asks about.
+const maxErrs = 1024
 
 func put(v any) C.uint64_t {
 	mu.Lock()
@@ -110,12 +114,19 @@ func get[T any](h C.uint64_t) (T, error) {
 	return t, nil
 }
 
-// fail records the error (and a recovered panic) and returns -1.
+// fail records the error (or a recovered panic) and returns a positive code for it, which ckl_last_error takes:
+// calls that fail at the same time on several threads keep their own messages.
 func fail(err error) C.int {
 	mu.Lock()
-	lastErr = err.Error()
-	mu.Unlock()
-	return -1
+	defer mu.Unlock()
+	if len(errs) >= maxErrs {
+		clear(errs)
+	}
+	if lastErr++; lastErr <= 0 {
+		lastErr = 1
+	}
+	errs[lastErr] = err.Error()
+	return lastErr
 }
 
 // guard turns a panic inside Lattigo into an error return instead of a crash of the Python process.
@@ -169,14 +180,21 @@ func float64s(p *C.double, n C.int) []float64 {
 	return out
 }
 
+// ckl_last_error gives the message of the call that returned code: its length when n <= 0, otherwise the message,
+// cut to n-1 bytes and terminated, after which the message is forgotten.
+//
 //export ckl_last_error
-func ckl_last_error(buf *C.char, n C.int) C.int {
+func ckl_last_error(code C.int, buf *C.char, n C.int) C.int {
 	mu.Lock()
-	msg := lastErr
-	mu.Unlock()
-	if n <= 0 {
+	defer mu.Unlock()
+	msg, ok := errs[code]
+	if !ok {
+		msg = fmt.Sprintf("error %d (no message kept)", int(code))
+	}
+	if n <= 0 || buf == nil {
 		return C.int(len(msg))
 	}
+	delete(errs, code)
 	b := unsafe.Slice((*byte)(unsafe.Pointer(buf)), int(n))
 	k := copy(b[:int(n)-1], msg)
 	b[k] = 0
@@ -400,19 +418,19 @@ func ckl_key_load(h C.uint64_t, which C.int, buf *C.uchar, n C.size_t) (rc C.int
 	switch which {
 	case keySecret:
 		sk := new(rlwe.SecretKey)
-		if err = sk.UnmarshalBinary(data); err != nil {
+		if err = decode(sk, data, ctx.params); err != nil {
 			return fail(err)
 		}
 		ctx.sk, ctx.decryptor = sk, ckks.NewDecryptor(ctx.params, sk)
 	case keyPublic:
 		pk := new(rlwe.PublicKey)
-		if err = pk.UnmarshalBinary(data); err != nil {
+		if err = decode(pk, data, ctx.params); err != nil {
 			return fail(err)
 		}
 		ctx.setPublicKey(pk)
 	case keyRelin, keyRotation:
 		part := new(rlwe.MemEvaluationKeySet)
-		if err = part.UnmarshalBinary(data); err != nil {
+		if err = decode(part, data, ctx.params); err != nil {
 			return fail(err)
 		}
 		evk := rlwe.NewMemEvaluationKeySet(nil)
@@ -430,7 +448,7 @@ func ckl_key_load(h C.uint64_t, which C.int, buf *C.uchar, n C.size_t) (rc C.int
 			return fail(errors.New("bootstrapping keys given to a context without bootstrapping"))
 		}
 		btpEvk := new(bootstrapping.EvaluationKeys)
-		if err = btpEvk.UnmarshalBinary(data); err != nil {
+		if err = decode(btpEvk, data, ctx.params); err != nil {
 			return fail(err)
 		}
 		ctx.setBootstrapKeys(btpEvk)
@@ -583,7 +601,8 @@ func encode(ctx *context, ecd *ckks.Encoder, values []float64, level int, scale 
 // ckl_plaintext encodes a vector on a worker (the values are copied first).
 //
 //export ckl_plaintext
-func ckl_plaintext(h C.uint64_t, vals *C.double, n C.int, level C.int, scale C.double, out *C.uint64_t) C.int {
+func ckl_plaintext(h C.uint64_t, vals *C.double, n C.int, level C.int, scale C.double, out *C.uint64_t) (rc C.int) {
+	defer guard(&rc)
 	ctx, err := get[*context](h)
 	if err != nil {
 		return fail(err)
@@ -604,7 +623,8 @@ type sealer struct {
 // ckl_encrypt encrypts a vector on a worker (the values are copied first).
 //
 //export ckl_encrypt
-func ckl_encrypt(h C.uint64_t, vals *C.double, n C.int, level C.int, scale C.double, out *C.uint64_t) C.int {
+func ckl_encrypt(h C.uint64_t, vals *C.double, n C.int, level C.int, scale C.double, out *C.uint64_t) (rc C.int) {
+	defer guard(&rc)
 	ctx, err := get[*context](h)
 	if err != nil {
 		return fail(err)
@@ -868,7 +888,8 @@ func ckl_mul(h, a, b C.uint64_t, out *C.uint64_t) C.int {
 // ckl_sum adds n ciphertexts of the same level and scale.
 //
 //export ckl_sum
-func ckl_sum(h C.uint64_t, handles *C.uint64_t, n C.int, out *C.uint64_t) C.int {
+func ckl_sum(h C.uint64_t, handles *C.uint64_t, n C.int, out *C.uint64_t) (rc C.int) {
+	defer guard(&rc)
 	if n < 1 {
 		return fail(errors.New("empty sum"))
 	}
@@ -987,7 +1008,8 @@ func ckl_mul_const(h, a C.uint64_t, c, scale C.double, out *C.uint64_t) C.int {
 // and a scale.
 //
 //export ckl_wsum
-func ckl_wsum(h C.uint64_t, handles *C.uint64_t, ws *C.double, n C.int, scale C.double, out *C.uint64_t) C.int {
+func ckl_wsum(h C.uint64_t, handles *C.uint64_t, ws *C.double, n C.int, scale C.double, out *C.uint64_t) (rc C.int) {
+	defer guard(&rc)
 	if n < 1 {
 		return fail(errors.New("empty weighted sum"))
 	}
@@ -1096,11 +1118,12 @@ func ckl_ciphertext_save(a C.uint64_t, outp **C.uchar, outn *C.size_t) (rc C.int
 //export ckl_ciphertext_load
 func ckl_ciphertext_load(h C.uint64_t, buf *C.uchar, n C.size_t, out *C.uint64_t) (rc C.int) {
 	defer guard(&rc)
-	if _, err := get[*context](h); err != nil {
+	ctx, err := get[*context](h)
+	if err != nil {
 		return fail(err)
 	}
-	ct := new(rlwe.Ciphertext)
-	if err := ct.UnmarshalBinary(goBytes(buf, n)); err != nil {
+	ct, err := decodeCiphertext(goBytes(buf, n), ctx.params)
+	if err != nil {
 		return fail(err)
 	}
 	return output(out, ct)

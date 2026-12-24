@@ -131,7 +131,8 @@ class MultipartyServer(FHEModelServer):
         parties = _by_party(messages, "multiparty_keys", self.backend, self.n_parties)
         if any(len(blobs) != 1 for _, blobs in parties):
             raise ValueError("Malformed multiparty_keys message")
-        answer = self.lib.mp_server_round1(self.seed, self.meta["rotations"], [blobs[0] for _, blobs in parties])
+        with self._lock:                                    # the keys of a request that is running stay in place
+            answer = self.lib.mp_server_round1(self.seed, self.meta["rotations"], [blobs[0] for _, blobs in parties])
         return _pack({"kind": "multiparty_keys_answer", "backend": self.backend, "n_parties": self.n_parties},
                      [answer])
 
@@ -140,8 +141,9 @@ class MultipartyServer(FHEModelServer):
         parties = _by_party(messages, "multiparty_relinearization", self.backend, self.n_parties)
         if any(len(blobs) != 1 for _, blobs in parties):
             raise ValueError("Malformed multiparty_relinearization message")
-        self.lib.mp_server_round2([blobs[0] for _, blobs in parties])
-        self.keys_ready = True
+        with self._lock:
+            self.lib.mp_server_round2([blobs[0] for _, blobs in parties])
+            self.keys_ready = True
 
     def batch(self, counts) -> bytes:
         """A request with ``counts[k]`` samples of party k: where each party puts its samples."""
@@ -152,6 +154,10 @@ class MultipartyServer(FHEModelServer):
     def run(self, requests) -> bytes:
         """Add the parties' encrypted samples into one batch, evaluate the model, and keep for each party only the
         slots of its own results. Returns the output, for every party (``decryption_shares``)."""
+        with self._lock:
+            return self._run_batch(requests)
+
+    def _run_batch(self, requests) -> bytes:
         if not self.keys_ready:
             raise RuntimeError("The multiparty keys are not ready: run the two key rounds first")
         parties = _by_party(requests, "multiparty_input", self.backend, self.n_parties)

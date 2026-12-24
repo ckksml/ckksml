@@ -66,6 +66,9 @@ func unpackMessages(data []byte) ([][]byte, error) {
 		return nil, errors.New("truncated multiparty message")
 	}
 	n := int(bytesio.LittleEndian.Uint32(data))
+	if n > (len(data)-4)/8 {
+		return nil, errors.New("malformed multiparty message: more parts than bytes")
+	}
 	pos, parts := 4, make([][]byte, 0, n)
 	for i := 0; i < n; i++ {
 		if pos+8 > len(data) {
@@ -229,16 +232,16 @@ func ckl_mp_server_round1(h C.uint64_t, seed *C.uchar, seedn C.size_t, steps *C.
 			return fail(fmt.Errorf("party %d sent %d key shares, expected %d", k, len(parts), 3+len(galEls)))
 		}
 		pk := rlwe.NewPublicKey(ctx.params)
-		if err := pk.UnmarshalBinary(parts[0]); err != nil {
+		if err := decode(pk, parts[0], ctx.params); err != nil {
 			return fail(fmt.Errorf("party %d: %w", k, err))
 		}
 		own = append(own, pk)
 		var ckgShare multiparty.PublicKeyGenShare
 		var r1 multiparty.RelinearizationKeyGenShare
-		if err := ckgShare.UnmarshalBinary(parts[1]); err != nil {
+		if err := decode(&ckgShare, parts[1], ctx.params); err != nil {
 			return fail(fmt.Errorf("party %d: %w", k, err))
 		}
-		if err := r1.UnmarshalBinary(parts[2]); err != nil {
+		if err := decode(&r1, parts[2], ctx.params); err != nil {
 			return fail(fmt.Errorf("party %d: %w", k, err))
 		}
 		if k == 0 {
@@ -249,7 +252,7 @@ func ckl_mp_server_round1(h C.uint64_t, seed *C.uchar, seedn C.size_t, steps *C.
 		}
 		for i := range galEls {
 			var share multiparty.GaloisKeyGenShare
-			if err := share.UnmarshalBinary(parts[3+i]); err != nil {
+			if err := decode(&share, parts[3+i], ctx.params); err != nil {
 				return fail(fmt.Errorf("party %d: %w", k, err))
 			}
 			if share.GaloisElement != galEls[i] {
@@ -305,17 +308,17 @@ func ckl_mp_party_round2(h C.uint64_t, msg *C.uchar, msgn C.size_t, outp **C.uch
 		return fail(errors.New("malformed answer of the server"))
 	}
 	pk := rlwe.NewPublicKey(ctx.params)
-	if err := pk.UnmarshalBinary(parts[0]); err != nil {
+	if err := decode(pk, parts[0], ctx.params); err != nil {
 		return fail(err)
 	}
 	var round1 multiparty.RelinearizationKeyGenShare
-	if err := round1.UnmarshalBinary(parts[1]); err != nil {
+	if err := decode(&round1, parts[1], ctx.params); err != nil {
 		return fail(err)
 	}
 	var own []*rlwe.PublicKey
 	for _, b := range parts[2:] {
 		k := rlwe.NewPublicKey(ctx.params)
-		if err := k.UnmarshalBinary(b); err != nil {
+		if err := decode(k, b, ctx.params); err != nil {
 			return fail(err)
 		}
 		own = append(own, k)
@@ -356,7 +359,7 @@ func ckl_mp_server_round2(h C.uint64_t, msg *C.uchar, msgn C.size_t) (rc C.int) 
 	var agg multiparty.RelinearizationKeyGenShare
 	for k, m := range messages {
 		var share multiparty.RelinearizationKeyGenShare
-		if err := share.UnmarshalBinary(m); err != nil {
+		if err := decode(&share, m, ctx.params); err != nil {
 			return fail(fmt.Errorf("party %d: %w", k, err))
 		}
 		if k == 0 {
@@ -455,7 +458,7 @@ func ckl_mp_decrypt_combine(h C.uint64_t, a C.uint64_t, msg *C.uchar, msgn C.siz
 	var agg multiparty.PublicKeySwitchShare
 	for k, m := range messages {
 		var share multiparty.PublicKeySwitchShare
-		if err := share.UnmarshalBinary(m); err != nil {
+		if err := decode(&share, m, ctx.params); err != nil {
 			return fail(fmt.Errorf("party %d: %w", k, err))
 		}
 		if share.Value[0].Level() != ct.Level() {

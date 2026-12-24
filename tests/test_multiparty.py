@@ -110,3 +110,32 @@ def test_only_libraries_with_multiparty_keys_compile_for_several_owners(binary_d
     plain.fit(Xtr, ytr).compile(Xtr)
     assert model.fhe_circuit_.describe()["multiplicative_depth"] == plain.fhe_circuit_.describe()[
         "multiplicative_depth"] + 1                                             # the level of the masks
+
+
+def test_requests_from_several_threads_keep_their_keys(binary_data, tmp_path):
+    """A server shared by threads runs one request at a time, each with its own client's keys."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ckksml.deployment import FHEModelClient, FHEModelServer
+
+    Xtr, Xte, ytr, _ = binary_data
+    model = LogisticRegression(ckks_params=CKKSParams.insecure_test(ring_dim=1 << 12, backend="lattigo"))
+    model.fit(Xtr, ytr).compile(Xtr)
+    FHEModelDev(str(tmp_path), model).save()
+    server = FHEModelServer(str(tmp_path))
+    clients = []
+    for i in range(3):
+        c = FHEModelClient(str(tmp_path), key_dir=str(tmp_path / f"keys{i}"))
+        c.generate_private_and_evaluation_keys()
+        clients.append(c)
+
+    def request(i):
+        c = clients[i % 3]
+        out = server.run(c.encrypt_serialize(Xte[:8]), c.get_serialized_evaluation_keys())
+        return i, c.predict_proba(out)
+
+    with ThreadPoolExecutor(6) as pool:
+        results = list(pool.map(request, range(12)))
+    expected = model.predict_proba(Xte[:8], fhe="simulate")
+    for _, p in results:
+        np.testing.assert_allclose(p, expected, atol=1e-3)

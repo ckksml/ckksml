@@ -63,7 +63,7 @@ _PH = ctypes.POINTER(ctypes.c_uint64)
 _PD = ctypes.POINTER(ctypes.c_double)
 _PU8 = ctypes.POINTER(ctypes.c_ubyte)
 _SIGNATURES = {
-    "ckl_last_error": (ctypes.c_int, [ctypes.c_char_p, ctypes.c_int]),
+    "ckl_last_error": (ctypes.c_int, [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]),
     "ckl_free": (None, [_H]),
     "ckl_count": (ctypes.c_int, []),
     "ckl_buffer_free": (None, [ctypes.c_void_p]),
@@ -146,9 +146,9 @@ def _native() -> ctypes.CDLL:
 def _check(rc: int) -> None:
     if rc != 0:
         lib = _native()
-        size = lib.ckl_last_error(None, 0)
+        size = lib.ckl_last_error(rc, None, 0)
         buf = ctypes.create_string_buffer(size + 1)
-        lib.ckl_last_error(buf, size + 1)
+        lib.ckl_last_error(rc, buf, size + 1)
         raise RuntimeError(f"Lattigo: {buf.value.decode(errors='replace')}")
 
 

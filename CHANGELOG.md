@@ -25,6 +25,13 @@
   `CKKSML_PLAINTEXT_CACHE_MB`) and evicts the least recently used entry, on every backend; it was bounded by a
   number of entries, which at large rings could reach several gigabytes.
 - The test suite runs on every backend: tests of models deeper than SEAL allows are skipped on SEAL.
+- The Lattigo bridge checks everything it reads from outside (ciphertexts, keys, multiparty shares) before
+  Lattigo decodes it: every size header against the bytes behind it, every coefficient row against the ring
+  degree, and a ciphertext's degree, level and slots. Lattigo trusts its input, and a crafted request could make
+  its arithmetic read and write past the end of a buffer or make the server allocate terabytes.
+- `FHEModelServer.run` is safe from several threads: requests run one after the other, so a request never
+  computes with the evaluation keys another request loaded. Errors of bridge calls that fail at the same time
+  keep their own messages.
 - `model.fhe_plan()` tells, for a compiled model and before any key exists, what each installed backend needs
   (depth, ring, slots, rotation keys, memory of the evaluation keys) or why it cannot run the model.
 - Bootstrapping on the Lattigo backend (`CKKSParams(bootstrapping=...)`). A model deeper than every ring allows,
