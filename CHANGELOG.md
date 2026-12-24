@@ -25,6 +25,15 @@
   number of entries, which at large rings could reach several gigabytes.
 - The test suite runs on every backend: tests of models deeper than SEAL allows are skipped on SEAL.
 
+### Installation
+- `pip install ckksml` brings a CKKS library wherever PyPI has a build of one: OpenFHE on Linux x86-64 with
+  Python 3.12 or 3.13, SEAL on Windows, on macOS with Apple silicon and on Linux x86-64 with Python 3.14. Encrypted
+  inference thus works on Windows without WSL.
+- Python 3.14 is supported (`requires-python = ">=3.12"`; it was `<3.14` because of OpenFHE).
+- Wheels of `ckksml-lattigo` are built for Linux (x86-64, ARM64; manylinux_2_28) and Windows, and tested on clean
+  machines without Go; they are not published yet.
+- Where no CKKS library is installed, the error names the system and the options that work on it.
+
 ## 0.1.0rc1 (2026-12-17)
 
 First release candidate.

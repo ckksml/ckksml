@@ -7,7 +7,7 @@ name = "ckksml"
 dynamic = ["version"]   # ckksml/version.py
 description = "Encrypted inference for scikit-learn, XGBoost and PyTorch models with the CKKS homomorphic encryption scheme (OpenFHE)."
 readme = "README.md"
-requires-python = ">=3.12,<3.14"   # the openfhe package on PyPI is built for CPython 3.12 and 3.13
+requires-python = ">=3.12"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
 authors = [{ name = "Bryan Kano Ferreira" }, { name = "Routo Terada" }]
@@ -20,7 +20,10 @@ classifiers = [
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Security :: Cryptography",
 ]
@@ -30,7 +33,13 @@ classifiers = [
 dependencies = [
     "numpy>=2.3",
     "scikit-learn>=1.7",
-    "openfhe>=1.6; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    # one CKKS library wherever PyPI has a wheel for it: OpenFHE (Linux x86-64, CPython 3.12 and 3.13), otherwise
+    # Microsoft SEAL (Linux x86-64 on newer Pythons, macOS on Apple silicon, Windows x86-64). Elsewhere, and for
+    # models deeper than SEAL allows, see README.md#platforms (Lattigo from source, or the Docker image).
+    "openfhe>=1.6; sys_platform == 'linux' and platform_machine == 'x86_64' and python_version < '3.14'",
+    "seal-python>=4.4; sys_platform == 'linux' and platform_machine == 'x86_64' and python_version >= '3.14'",
+    "seal-python>=4.4; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "seal-python>=4.4; sys_platform == 'win32' and platform_machine == 'AMD64'",
 ]
 
 [project.optional-dependencies]

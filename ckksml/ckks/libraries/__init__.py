@@ -20,6 +20,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import os
+import platform
 
 from .base import CKKSLibrary, LibraryContext
 
@@ -58,9 +59,13 @@ def default_backend() -> str:
     for name in PREFERENCE:
         if _installed(name):
             return name
-    raise ImportError("ckksml found no CKKS library. Install one: pip install ckksml-openfhe, "
-                      "pip install ckksml-lattigo or pip install seal-python. "
-                      "See https://github.com/ckksml/ckksml#platforms.")
+    raise ImportError(
+        f"ckksml found no CKKS library on this system ({platform.system()} {platform.machine()}, Python "
+        f"{platform.python_version()}). Install one of them: pip install seal-python (Linux x86-64, macOS on Apple "
+        "silicon, Windows); the Lattigo backend, built from source with Go and a C compiler: "
+        'pip install "ckksml-lattigo @ git+https://github.com/ckksml/ckksml#subdirectory=native/lattigo"; '
+        "or use the Docker image ghcr.io/ckksml/ckksml, which has OpenFHE. "
+        "See https://github.com/ckksml/ckksml#platforms.")
 
 
 def get_library(name: str | None = None) -> CKKSLibrary:

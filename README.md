@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://github.com/ckksml/ckksml/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://github.com/ckksml/ckksml/actions/workflows/ci.yml/badge.svg?branch=main&event=push"></a>
   <a href="https://pypi.org/project/ckksml/"><img alt="PyPI" src="https://img.shields.io/pypi/v/ckksml?label=PyPI"></a>
-  <a href="#installation"><img alt="Python 3.12 | 3.13" src="https://img.shields.io/badge/python-3.12%20%7C%203.13-blue"></a>
+  <a href="#installation"><img alt="Python 3.12 | 3.13 | 3.14" src="https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue"></a>
   <a href="https://github.com/ckksml/ckksml/blob/main/LICENSE"><img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-blue"></a>
   <a href="https://colab.research.google.com/github/ckksml/ckksml/blob/main/examples/colab_quickstart.ipynb"><img alt="Open in Colab" src="https://colab.research.google.com/assets/colab-badge.svg"></a>
 </p>
@@ -84,7 +84,7 @@ deployment and a model whose calibration range is computed with differential pri
 
 ## Installation
 
-On Linux x86-64 with Python 3.12 or 3.13, in a virtual environment:
+With Python 3.12 or later, in a virtual environment:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate    # on Ubuntu, first: sudo apt install python3-venv
@@ -92,22 +92,28 @@ pip install ckksml
 pip install "ckksml[xgboost,torch]"                   # with XGBoost and PyTorch
 ```
 
+pip installs ckksml with a CKKS library wherever PyPI has a build of one for the system: OpenFHE on Linux x86-64
+with Python 3.12 or 3.13, and Microsoft SEAL on Windows, on macOS with Apple silicon and on Linux x86-64 with
+Python 3.14. SEAL is limited to rings of 2^15, about 20 levels: k-NN and the label output of the larger tree
+ensembles need more, and for them the table gives another backend (see [CKKS backends](#ckks-backends)).
+
 ### Platforms
 
-| System | Install |
-|---|---|
-| Linux x86-64, Ubuntu 24.04 or later, Python 3.12 or 3.13 | `pip install ckksml` |
-| Ubuntu 22.04, Python 3.12 | `pip install "openfhe==1.6.1.0.22.4" ckksml` |
-| Windows 10 and 11 | in WSL 2: `wsl --install -d Ubuntu-24.04` in PowerShell, then as on Ubuntu 24.04 |
-| macOS (Apple silicon and Intel), Linux ARM64, Python 3.14, Ubuntu 22.04 with Python 3.13 | the Docker image, below |
+| System | `pip install ckksml` brings | All models |
+|---|---|---|
+| Linux x86-64, Python 3.12 or 3.13, Ubuntu 24.04 or later | OpenFHE | yes |
+| Ubuntu 22.04, Python 3.12 | OpenFHE, with `pip install "openfhe==1.6.1.0.22.4" ckksml` | yes |
+| Linux x86-64, Python 3.14 | SEAL | with Lattigo, or the Docker image |
+| Windows 10 and 11 | SEAL | with Lattigo, or OpenFHE in WSL 2 or the Docker image |
+| macOS with Apple silicon | SEAL (not yet tested in CI) | with Lattigo, or the Docker image |
+| macOS with Intel, Linux ARM64 | no CKKS library | with Lattigo, or the Docker image |
 
-pip installs ckksml together with `openfhe`, the Python package of OpenFHE. PyPI has it for Linux x86-64 only,
-in three builds: for Python 3.12 and for Python 3.13 on Ubuntu 24.04, and for Python 3.12 on Ubuntu 22.04. The
-three are labelled as installable anywhere, so pip cannot pick the Ubuntu 22.04 build by itself: name it in the
-command, as in the table. On a system with no build, pip installs ckksml without OpenFHE, and `import ckksml`
-says what to use instead.
+PyPI's `openfhe` builds are labelled as installable anywhere, so pip cannot pick the Ubuntu 22.04 build by itself:
+name it in the command, as in the table. Where pip brings no CKKS library, ckksml says what to install when a model
+is compiled.
 
-The CI tests Ubuntu 24.04 with Python 3.12 and 3.13.
+The CI tests OpenFHE on Ubuntu 24.04 with Python 3.12 and 3.13, SEAL on Ubuntu 24.04 with Python 3.14 and on
+Windows, and Lattigo on Ubuntu 24.04 and Windows. macOS is not tested yet.
 
 ### Google Colab
 
@@ -148,9 +154,9 @@ ckksml runs the same compiled program on three CKKS libraries:
 
 | Backend | Package | Platforms | Notes |
 |---|---|---|---|
-| `openfhe` (default) | `openfhe` | Linux x86-64 (PyPI), any system with Docker | All models; rings up to 2^17 |
-| `lattigo` | `ckksml-lattigo` (built from source with Go for now) | Linux, macOS, Windows | All models; rings up to 2^17 |
-| `seal` | `seal-python`, or `pip install "ckksml[seal]"` | Linux x86-64, macOS on Apple silicon, Windows | Rings up to 2^15 (about 20 levels of 40 bits), one thread |
+| `openfhe` | `openfhe`, brought by `pip install ckksml` on Linux x86-64 with Python 3.12 or 3.13 | Linux x86-64 (PyPI), any system with Docker | All models; rings up to 2^17 |
+| `lattigo` | `ckksml-lattigo`, built from source with Go for now | Linux and Windows (macOS not yet tested) | All models; rings up to 2^17; parallel on all cores |
+| `seal` | `seal-python`, brought by `pip install ckksml` on Windows, macOS with Apple silicon and Linux x86-64 with Python 3.14; elsewhere `pip install "ckksml[seal]"` | Linux x86-64, macOS on Apple silicon, Windows | Rings up to 2^15 (about 20 levels of 40 bits), one thread |
 
 ckksml uses the first backend that is installed, in the order above. To choose one, pass it in the parameters or
 set `CKKSML_BACKEND`:
@@ -168,10 +174,11 @@ is 2^15: a model that needs more levels fails at `compile` with a message that s
 deployment records its backend, and the client and the server must use the same one.
 
 The Lattigo backend comes from `native/lattigo`, a small C library over Lattigo written in Go. Until its wheels
-are published, it is installed from a clone of this repository with Go 1.26 and a C compiler:
+are published, it is built from source with Go 1.26 and a C compiler (gcc or clang; on Windows, MinGW-w64):
 
 ```bash
-pip install ./native/lattigo
+pip install "ckksml-lattigo @ git+https://github.com/ckksml/ckksml#subdirectory=native/lattigo"
+pip install ./native/lattigo                          # or from a clone of this repository
 ```
 
 ## Supported models
