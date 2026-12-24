@@ -21,8 +21,7 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: Output of the command below.
-      value: |
-        python -c "import sys, platform, ckksml, openfhe, numpy, sklearn; print(sys.version, platform.platform(), 'ckksml', ckksml.__version__, 'numpy', numpy.__version__, 'scikit-learn', sklearn.__version__)"
+      description: Output of `python -m ckksml` (system, package versions and CKKS backends). With ckksml 0.1.0rc1, which does not have it, the output of `python -c "import sys, platform, ckksml, numpy, sklearn; print(sys.version, platform.platform(), ckksml.__version__, numpy.__version__, sklearn.__version__)"`.
+      render: text
     validations:
       required: true

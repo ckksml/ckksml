@@ -38,6 +38,8 @@
 - Wheels of `ckksml-lattigo` are built for Linux (x86-64, ARM64; manylinux_2_28) and Windows, and tested on clean
   machines without Go; they are not published yet.
 - Where no CKKS library is installed, the error names the system and the options that work on it.
+- `ckksml.show_versions()` and `python -m ckksml` print the system, the versions of ckksml and its dependencies,
+  and each CKKS backend: its version and threads, not installed, or why it does not load.
 
 ## 0.1.0rc1 (2026-12-17)
 

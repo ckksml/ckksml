@@ -213,3 +213,27 @@ def test_feature_names_as_in_sklearn(data):
     assert not hasattr(plain, "feature_names_in_")
     with pytest.warns(UserWarning, match="fitted without feature names"):
         plain.predict(df[:2])
+
+
+def test_show_versions_reports_the_system_and_the_backends(capsys):
+    import ckksml
+    from ckksml.ckks.libraries import PREFERENCE, available_backends
+
+    ckksml.show_versions()
+    out = capsys.readouterr().out
+    for section in ("System:", "Python dependencies:", "CKKS backends:"):
+        assert section in out
+    assert f"ckksml: {ckksml.__version__}" in out.replace("  ", " ")
+    for name in PREFERENCE:
+        line = next(line for line in out.splitlines() if line.strip().startswith(f"{name}:"))
+        assert ("not installed" in line) == (name not in available_backends())
+    assert "default:" in out
+
+
+def test_python_m_ckksml_prints_the_report():
+    import subprocess
+    import sys
+
+    run = subprocess.run([sys.executable, "-m", "ckksml"], capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, run.stderr
+    assert "CKKS backends:" in run.stdout
