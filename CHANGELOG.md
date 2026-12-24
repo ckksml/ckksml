@@ -24,6 +24,11 @@
   `CKKSML_PLAINTEXT_CACHE_MB`) and evicts the least recently used entry, on every backend; it was bounded by a
   number of entries, which at large rings could reach several gigabytes.
 - The test suite runs on every backend: tests of models deeper than SEAL allows are skipped on SEAL.
+- `model.fhe_plan()` tells, for a compiled model and before any key exists, what each installed backend needs
+  (depth, ring, slots, rotation keys, memory of the evaluation keys) or why it cannot run the model.
+- Lattigo: keys above 2 GiB are serialized whole (the copy out of the bridge used a 32-bit size), straight into
+  the output buffer, and `key_sizes()` no longer serializes them. The rotation keys of a k-NN (8.5 GB) are saved
+  in 9 s.
 
 ### Installation
 - `pip install ckksml` brings a CKKS library wherever PyPI has a build of one: OpenFHE on Linux x86-64 with

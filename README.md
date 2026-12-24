@@ -168,6 +168,18 @@ from ckksml.sklearn import LogisticRegression
 model = LogisticRegression(ckks_params=CKKSParams(backend="seal"))
 ```
 
+`fhe_plan()` shows, for a compiled model and without generating keys, what each installed backend would need:
+
+```python
+>>> print(KNeighborsClassifier(n_neighbors=3).fit(X, y).compile(X).fhe_plan())
+backend         fits  depth  ring  slots  rotations  keys
+openfhe (used)  yes   56     2^17  65536  14         -
+lattigo         yes   56     2^17  65536  14         8,640 MiB
+seal            no
+seal: No CKKS parameters satisfy depth=56 and values up to 141 (scale <= 49 bits) at security 128_classic with the seal backend
+keys -: the library tells the size only once the keys exist (model.fhe_circuit_.key_sizes())
+```
+
 The program, its depth and its polynomial approximations are the same on every backend, so a model gives the
 same simulated predictions whichever library executes it. SEAL has no bootstrapping and its largest secure ring
 is 2^15: a model that needs more levels fails at `compile` with a message that suggests the other backends. A

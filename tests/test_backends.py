@@ -12,6 +12,7 @@ from ckksml import CKKSParams
 from ckksml.ckks import available_backends, default_backend, get_library
 from ckksml.ckks.approx import ChebyshevApprox, SignApprox, power_to_cheb
 from ckksml.ckks.backend import Backend, DepthTracker, NumpyBackend, Tracked
+from ckksml.ckks.libraries import PREFERENCE
 from ckksml.deployment import FHEModelClient, FHEModelDev, FHEModelServer
 
 INSTALLED = available_backends()
@@ -306,3 +307,56 @@ def test_lattigo_thread_count():
         assert lib.current_threads() >= 1
     finally:
         lib.set_threads(before)
+
+
+def test_fhe_plan_compares_the_installed_backends(binary_data):
+    Xtr, _, ytr, _ = binary_data
+    m = cs.LogisticRegression(ckks_params=FAST).fit(Xtr, ytr).compile(Xtr)
+    plan = m.fhe_plan()
+    assert [r["backend"] for r in plan] == list(PREFERENCE)
+    used = plan[m.fhe_circuit_.context.library.name]
+    assert used["used"] and used["fits"] and used["ring_dim"] == m.fhe_circuit_.context.ring_dim
+    for row in plan:
+        assert row["installed"] == (row["backend"] in available_backends())
+        if row["fits"]:
+            assert row["depth"] >= 1 and row["slots"] == row["ring_dim"] // 2
+    text = repr(plan)
+    assert "(used)" in text and "backend" in text.splitlines()[0]
+    assert not hasattr(m.fhe_circuit_.context.lib, "secret_key") or not m.fhe_circuit_.context.lib.has_keys
+
+
+@pytest.mark.skipif(importlib.util.find_spec("seal") is None, reason="needs seal-python")
+def test_fhe_plan_explains_a_backend_that_cannot_run_the_model(binary_data):
+    deep = [b for b in ("openfhe", "lattigo") if b in available_backends()]
+    if not deep:
+        pytest.skip("needs a backend with rings larger than SEAL's")
+    Xtr, _, ytr, _ = binary_data
+    m = cs.LogisticRegression(ckks_params={**FAST, "multiplicative_depth": 40, "backend": deep[0]})
+    m.fit(Xtr, ytr).compile(Xtr)
+    row = m.fhe_plan()["seal"]
+    assert row["fits"] is False and "seal" in row["reason"].lower()
+    assert "seal: " in repr(m.fhe_plan())
+
+
+@needs_lattigo
+def test_lattigo_buffer_copy():
+    """The copy out of the bridge (no 32-bit size, so evaluation keys above 2 GiB come out whole)."""
+    import ctypes
+
+    from ckksml.ckks.libraries import lattigo
+
+    data = (ctypes.c_ubyte * 16)(*range(16))
+    assert lattigo._copy_bytes(ctypes.cast(data, lattigo._PU8), 16) == bytes(range(16))
+    assert lattigo._copy_bytes(lattigo._PU8(), 0) == b""
+
+
+@needs_lattigo
+def test_lattigo_key_sizes_match_the_serialized_keys(binary_data):
+    Xtr, _, ytr, _ = binary_data
+    m = cs.LogisticRegression(ckks_params={**FAST, "backend": "lattigo"}).fit(Xtr, ytr).compile(Xtr)
+    m.keygen()
+    lib = m.fhe_circuit_.context.lib
+    sizes, blobs = lib.key_sizes(), lib.save_evaluation_keys()
+    assert sizes["relin_key_bytes"] == len(blobs[0])
+    assert sizes.get("rotation_keys_bytes", 0) == (len(blobs[1]) if len(blobs) > 1 else 0)
+    assert sizes["public_key_bytes"] == len(lib.save_public_key())

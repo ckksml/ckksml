@@ -167,6 +167,59 @@ class CKKSCircuit:
         return self.context.key_sizes()
 
 
+class FHEPlan:
+    """What each CKKS backend needs to run a compiled model, from ``model.fhe_plan()``.
+
+    ``rows`` holds one dict per backend: ``backend``, ``installed``, ``used`` (the backend ``compile`` chose),
+    ``fits`` (None when the backend is not installed), and when it fits ``depth``, ``ring_dim``, ``slots``,
+    ``scale_bits``, ``rotations`` and ``key_bytes`` (memory of the evaluation keys, None when the library does
+    not tell it before generating them); otherwise ``reason``. Printing the plan shows a table.
+    """
+
+    _COLUMNS = (("backend", "backend"), ("fits", "fits"), ("depth", "depth"), ("ring_dim", "ring"),
+                ("slots", "slots"), ("rotations", "rotations"), ("key_bytes", "keys"))
+
+    def __init__(self, rows: list[dict[str, Any]]):
+        self.rows = rows
+
+    def __iter__(self):
+        return iter(self.rows)
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def __getitem__(self, backend: str) -> dict[str, Any]:
+        for row in self.rows:
+            if row["backend"] == backend:
+                return row
+        raise KeyError(backend)
+
+    @staticmethod
+    def _cell(key: str, row: dict[str, Any]) -> str:
+        value = row.get(key)
+        if key == "backend":
+            return value + (" (used)" if row["used"] else "")
+        if key == "fits":
+            return "not installed" if value is None else ("yes" if value else "no")
+        if value is None:
+            return "-" if row.get("fits") else ""
+        if key == "ring_dim":
+            return f"2^{int(value).bit_length() - 1}"
+        if key == "key_bytes":
+            return f"{value / 2**20:,.0f} MiB" if value >= 2**20 else f"{value / 2**10:,.0f} KiB"
+        return str(value)
+
+    def __repr__(self) -> str:
+        table = [[title for _, title in self._COLUMNS]]
+        table += [[self._cell(key, row) for key, _ in self._COLUMNS] for row in self.rows]
+        widths = [max(len(r[i]) for r in table) for i in range(len(self._COLUMNS))]
+        lines = ["  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip() for r in table]
+        lines += [f"{row['backend']}: {row['reason']}" for row in self.rows if row.get("reason")]
+        if any(row.get("fits") and row.get("key_bytes") is None for row in self.rows):
+            lines.append("keys -: the library tells the size only once the keys exist (model.fhe_circuit_.key_sizes())")
+        return "\n".join(lines)
+
+
 def strip_caches(program):
     """A shallow copy of ``program`` without its per-context caches (encoded plaintexts)."""
     p = copy.copy(program)
@@ -512,9 +565,9 @@ class BaseCKKSEstimator(BaseEstimator):
         self.compile_time_ = time.perf_counter() - t0
         return self
 
-    def _build_circuit(self, program) -> CKKSCircuit:
+    def _build_circuit(self, program, params: CKKSParams | None = None) -> CKKSCircuit:
         """Exact depth by dry run, crypto context, then the rotation keys the program needs."""
-        params = self._ckks_params()
+        params = params or self._ckks_params()
         library = get_library(params.backend)
         library.check_params(params)
         table = library.depth_table(params)
@@ -537,6 +590,44 @@ class BaseCKKSEstimator(BaseEstimator):
             layout = program.layout(backend.slots, n_samples=n)
             for g in range(layout.n_groups):
                 program.forward(backend, [Tracked(0) for _ in range(layout.n_inputs(g))], layout, g)
+
+    def fhe_plan(self) -> FHEPlan:
+        """What each CKKS backend would need to run this compiled model, without generating keys.
+
+        For every installed backend the model is laid out as ``compile`` would do it there: the plan gives the
+        multiplicative depth, the ring dimension, the slots (samples per ciphertext for most models), the rotation
+        keys and the memory of the evaluation keys, or the reason the backend cannot run the model (SEAL, for
+        example, has no ring large enough for deep models). It helps to choose ``CKKSParams(backend=...)``; it
+        builds a context per backend, which takes a moment for large rings.
+
+        Returns
+        -------
+        FHEPlan
+            Prints as a table; ``plan.rows`` holds the values and ``plan["lattigo"]`` one backend.
+        """
+        from dataclasses import replace
+
+        from .ckks.libraries import PREFERENCE, available_backends
+
+        self._check_compiled()
+        params, installed = self._ckks_params(), set(available_backends())
+        used = self.fhe_circuit_.context.library.name
+        rows = []
+        for name in PREFERENCE:
+            row: dict[str, Any] = {"backend": name, "installed": name in installed, "used": name == used}
+            if name not in installed:
+                rows.append({**row, "fits": None})
+                continue
+            try:
+                ctx = (self.fhe_circuit_ if name == used
+                       else self._build_circuit(self.program_, replace(params, backend=name))).context
+            except (ImportError, ValueError, RuntimeError, MemoryError) as exc:
+                rows.append({**row, "fits": False, "reason": str(exc).split("; ")[0]})
+                continue
+            rows.append({**row, "fits": True, "depth": ctx.depth, "ring_dim": ctx.ring_dim, "slots": ctx.slots,
+                         "scale_bits": ctx.scale_bits, "rotations": len(ctx.rotations),
+                         "key_bytes": ctx.lib.estimate_key_bytes(len(ctx.rotations))})
+        return FHEPlan(rows)
 
     def keygen(self, force: bool = False):
         """Generate the CKKS keys now instead of at the first ``fhe="execute"`` call.
