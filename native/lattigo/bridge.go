@@ -20,6 +20,8 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"os"
+	"runtime/debug"
 	"sync"
 	"unsafe"
 
@@ -36,6 +38,16 @@ type context struct {
 	evk       *rlwe.MemEvaluationKeySet
 	encryptor *rlwe.Encryptor
 	decryptor *rlwe.Decryptor
+}
+
+// Ciphertexts become garbage as soon as Python releases them, and Go's default collector lets the heap grow to
+// twice the live data before collecting: with ciphertexts of tens of megabytes that doubles the memory of a deep
+// program. A collection at 10% of growth keeps the k-NN test at 4.9 GB instead of 8.1 GB, with the same running
+// time. GOGC, when set, takes precedence.
+func init() {
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(10)
+	}
 }
 
 var (
@@ -541,7 +553,7 @@ func mulInt(e *ckks.Evaluator, ct *rlwe.Ciphertext, c, scale float64, out *rlwe.
 	return nil
 }
 
-// ckl_mul_const multiplies by the constant c encoded at ``scale`` (no rescale).
+// ckl_mul_const multiplies by the constant c encoded at scale (no rescale).
 //
 //export ckl_mul_const
 func ckl_mul_const(h, a C.uint64_t, c, scale C.double, out *C.uint64_t) (rc C.int) {
@@ -557,7 +569,7 @@ func ckl_mul_const(h, a C.uint64_t, c, scale C.double, out *C.uint64_t) (rc C.in
 	return output(out, res)
 }
 
-// ckl_wsum is sum_i w_i * ct_i with every w_i encoded at ``scale`` (no rescale); the ciphertexts must share a level
+// ckl_wsum is sum_i w_i * ct_i with every w_i encoded at scale (no rescale); the ciphertexts must share a level
 // and a scale.
 //
 //export ckl_wsum
@@ -606,7 +618,7 @@ func ckl_neg(h, a C.uint64_t, out *C.uint64_t) (rc C.int) {
 	return output(out, res)
 }
 
-// ckl_rescale divides by the last prime and sets the scale of the result to ``scale`` (the canonical scale of the
+// ckl_rescale divides by the last prime and sets the scale of the result to scale (the canonical scale of the
 // level below; it differs from the exact quotient by rounding of the float scales only).
 //
 //export ckl_rescale

@@ -29,6 +29,7 @@ import numpy as np
 
 from ..backend import Backend, _is_const, _scalar_of
 from ..params import CKKSParams
+from ._cache import PlaintextCache
 from ._rns import modulus_bits, modulus_chain
 from .base import CKKSLibrary, LibraryContext
 
@@ -278,13 +279,12 @@ class SEALBackend(Backend):
 
     name = "execute"
 
-    def __init__(self, ctx: SEALContext, max_cached_plaintexts: int = 256):
+    def __init__(self, ctx: SEALContext, max_cache_bytes: int | None = None):
         super().__init__(ctx.slots)
         self.ctx = ctx
         self.engine = ctx.engine
         self.scales = ctx.scales
-        self._pt_cache: dict = {}
-        self._max_cached = max_cached_plaintexts
+        self._pt_cache = PlaintextCache(max_cache_bytes)
 
     # ------------------------------------------------------------------ levels and scales
     @staticmethod
@@ -326,20 +326,14 @@ class SEALBackend(Backend):
     def _plain(self, value, level: int, scale: float):
         """An encoded constant (scalar or vector of ``slots``), cached: scalars by value, vectors by identity."""
         if isinstance(value, np.ndarray):
-            key = ("v", id(value), level, scale)
-            entry = self._pt_cache.get(key)
-            if entry is not None and entry[0] is value:
-                return entry[1]
+            key, owner = ("v", id(value), level, scale), value
         else:
-            key = ("s", float(value), level, scale)
-            entry = self._pt_cache.get(key)
-            if entry is not None:
-                return entry[1]
-        self.ops["encode"] += 1
-        pt = self.ctx.encode(value, level, scale)
-        if len(self._pt_cache) >= self._max_cached:
-            self._pt_cache.pop(next(iter(self._pt_cache)))
-        self._pt_cache[key] = (value, pt)
+            key, owner = ("s", float(value), level, scale), None
+        pt = self._pt_cache.get(key, owner)
+        if pt is None:
+            self.ops["encode"] += 1
+            pt = self.ctx.encode(value, level, scale)
+            self._pt_cache.put(key, pt, (level + 1) * self.ctx.ring_dim * 8, owner)
         return pt
 
     def _constant(self, c):

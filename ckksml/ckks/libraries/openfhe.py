@@ -22,6 +22,7 @@ from ..._threads import current_threads, set_num_threads
 from ..approx import DEPTH_OPTIMAL_DEGREES, chebyshev_coefficients, power_to_cheb
 from ..backend import Backend, _is_const, _scalar_of
 from ..params import CKKSParams
+from ._cache import PlaintextCache
 from .base import CKKSLibrary, LibraryContext
 
 SECURITY_LEVELS = {
@@ -323,27 +324,24 @@ class OpenFHEBackend(Backend):
 
     name = "execute"
 
-    def __init__(self, ctx, max_cached_plaintexts: int = 256):
+    def __init__(self, ctx, max_cache_bytes: int | None = None):
         super().__init__(ctx.slots)
         self.ctx = ctx
         self.cc = ctx.cc
-        self._pt_cache = {}
-        self._max_cached = max_cached_plaintexts
+        self._pt_cache = PlaintextCache(max_cache_bytes)
+        self._top_primes = int(self.cc.GetMultiplicativeDepth()) + 1
         self._cheb_coeffs = {}
 
-    # plaintext encoding, cached per (array identity, level): model constants used by several
-    # sample groups are encoded once; the cache is bounded (FIFO) because an encoded plaintext is
-    # as large as a ciphertext half (N * levels * 8 bytes).
+    # plaintext encoding, cached per (array identity, level): model constants used by several sample groups are
+    # encoded once (see _cache.PlaintextCache; level counts the consumed levels in OpenFHE)
     def _pt(self, arr: np.ndarray, level: int):
         key = (id(arr), level)
-        entry = self._pt_cache.get(key)
-        if entry is not None and entry[0] is arr:
-            return entry[1]
-        self.ops["encode"] += 1
-        pt = self.cc.MakeCKKSPackedPlaintext(np.ascontiguousarray(arr, dtype=np.float64), 1, level)
-        if len(self._pt_cache) >= self._max_cached:
-            self._pt_cache.pop(next(iter(self._pt_cache)))
-        self._pt_cache[key] = (arr, pt)
+        pt = self._pt_cache.get(key, arr)
+        if pt is None:
+            self.ops["encode"] += 1
+            pt = self.cc.MakeCKKSPackedPlaintext(np.ascontiguousarray(arr, dtype=np.float64), 1, level)
+            nbytes = max(1, self._top_primes - int(level)) * self.ctx.ring_dim * 8
+            self._pt_cache.put(key, pt, nbytes, arr)
         return pt
 
     def add(self, a, b):

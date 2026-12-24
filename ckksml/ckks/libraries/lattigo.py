@@ -36,6 +36,7 @@ import numpy as np
 
 from ..backend import Backend, _is_const, _scalar_of
 from ..params import CKKSParams
+from ._cache import PlaintextCache
 from ._rns import max_modulus_bits, modulus_bits, modulus_chain
 from .base import CKKSLibrary, LibraryContext
 
@@ -428,13 +429,12 @@ class LattigoBackend(Backend):
 
     name = "execute"
 
-    def __init__(self, ctx: LattigoContext, max_cached_plaintexts: int = 256):
+    def __init__(self, ctx: LattigoContext, max_cache_bytes: int | None = None):
         super().__init__(ctx.slots)
         self.ctx = ctx
         self.lib = _native()
         self.scales = ctx.scales
-        self._pt_cache: dict = {}
-        self._max_cached = max_cached_plaintexts
+        self._pt_cache = PlaintextCache(max_cache_bytes)
 
     def _new(self, fn, *args) -> LattigoCiphertext:
         return self.ctx.wrap(_call(fn, self.ctx.h, *args))
@@ -473,14 +473,11 @@ class LattigoBackend(Backend):
     def _plain(self, value: np.ndarray, level: int, scale: float) -> _Handle:
         """An encoded vector, cached by identity."""
         key = (id(value), level, scale)
-        entry = self._pt_cache.get(key)
-        if entry is not None and entry[0] is value:
-            return entry[1]
-        self.ops["encode"] += 1
-        pt = self.ctx.encode(value, level, scale)
-        if len(self._pt_cache) >= self._max_cached:
-            self._pt_cache.pop(next(iter(self._pt_cache)))
-        self._pt_cache[key] = (value, pt)
+        pt = self._pt_cache.get(key, value)
+        if pt is None:
+            self.ops["encode"] += 1
+            pt = self.ctx.encode(value, level, scale)
+            self._pt_cache.put(key, pt, (level + 1) * self.ctx.ring_dim * 8, value)
         return pt
 
     def _constant(self, c):
