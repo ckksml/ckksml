@@ -187,11 +187,11 @@ keys -: the library tells the size only once the keys exist (model.fhe_circuit_.
 
 The program, its depth and its polynomial approximations are the same on every backend, so a model gives the
 same simulated predictions whichever library executes it. SEAL's largest secure ring is 2^15: a model that needs
-more levels runs on Lattigo or OpenFHE. A model deeper than every ring allows (a network with eight hidden layers
-needs 88 levels) runs on Lattigo with bootstrapping, which refreshes the ciphertexts during the computation:
+more levels runs on Lattigo or OpenFHE. A model deeper than every ring allows (a network with twelve hidden tanh
+layers needs about 100 levels) runs on Lattigo with bootstrapping, which refreshes the ciphertexts during the computation:
 
 ```python
-model = MLPClassifier(hidden_layer_sizes=(16,) * 8).fit(X, y).compile(X)   # bootstraps on Lattigo
+model = MLPClassifier(hidden_layer_sizes=(16,) * 12, activation="tanh").fit(X, y).compile(X)   # bootstraps on Lattigo
 model.fhe_circuit_.describe()["bootstrapping"]   # levels between bootstraps, bootstraps per group of samples
 ```
 

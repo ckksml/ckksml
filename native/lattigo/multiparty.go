@@ -41,10 +41,10 @@ import (
 // multipartyState is what a context keeps between the rounds of the key generation.
 type multipartyState struct {
 	seed      []byte
-	ephSk     *rlwe.SecretKey                      // party: secret of the first relinearization round
+	ephSk     *rlwe.SecretKey                        // party: secret of the first relinearization round
 	round1    *multiparty.RelinearizationKeyGenShare // server: aggregate of the first relinearization round
-	galois    []*rlwe.GaloisKey                    // server: the collective rotation keys
-	partyKeys []*rlwe.PublicKey                    // the parties' own public keys (targets of the key switch)
+	galois    []*rlwe.GaloisKey                      // server: the collective rotation keys
+	partyKeys []*rlwe.PublicKey                      // the parties' own public keys (targets of the key switch)
 }
 
 func packMessages(parts [][]byte) []byte {
@@ -170,8 +170,7 @@ func ckl_mp_party_round1(h C.uint64_t, seed *C.uchar, seedn C.size_t, steps *C.l
 		return fail(err)
 	}
 	kgen := ckks.NewKeyGenerator(ctx.params)
-	ctx.sk = kgen.GenSecretKeyNew()
-	ctx.decryptor = ckks.NewDecryptor(ctx.params, ctx.sk)
+	ctx.setSecretKey(kgen.GenSecretKeyNew())
 	own := kgen.GenPublicKeyNew(ctx.sk)
 
 	ckgShare := p.ckg.AllocateShare()

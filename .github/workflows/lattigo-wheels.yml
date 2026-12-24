@@ -52,6 +52,16 @@ jobs:
           echo "$expected  /tmp/$file" | sha256sum -c -
           tar -C /opt -xzf "/tmp/$file"
           echo "/opt/go/bin" >> "$GITHUB_PATH"
+      - name: Check the bridge (vet, formatting, concurrency under the race detector)
+        if: matrix.arch == 'x86_64'
+        working-directory: native/lattigo
+        env:
+          GOFLAGS: -mod=vendor
+        run: |
+          set -euo pipefail
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+          go vet -tags bridgetest .
+          go test -race -tags bridgetest -count=1 .
       - name: Build the wheel
         run: python3.12 -m pip wheel --no-deps -w raw native/lattigo
       - name: Repair the wheel (manylinux tag; fails if the library needs more than glibc)

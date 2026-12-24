@@ -1,6 +1,6 @@
 """A neural network deeper than any CKKS ring allows, run with bootstrapping.
 
-Eight hidden layers need 88 levels, more than the largest secure ring holds (about 70). On the lattigo backend
+Twelve hidden tanh layers need about 100 levels, more than the largest secure ring holds. On the lattigo backend
 the model compiles with bootstrapping: ckksml places a bootstrap before each operation that would consume more
 levels than its ciphertext has left, and the encrypted run refreshes the same values.
 
@@ -25,7 +25,7 @@ scaler = StandardScaler().fit(X_train)
 X_train, X_test = scaler.transform(X_train), scaler.transform(X_test)
 
 # tanh: on a deep network the guaranteed intervals of ReLU grow layer after layer (see the guide)
-model = MLPClassifier(hidden_layer_sizes=(16,) * 8, activation="tanh", max_iter=500, random_state=0,
+model = MLPClassifier(hidden_layer_sizes=(16,) * 12, activation="tanh", max_iter=500, random_state=0,
                       ckks_params=CKKSParams(backend="lattigo")).fit(X_train, y_train)
 model.compile(X_train)
 info = model.fhe_circuit_.describe()

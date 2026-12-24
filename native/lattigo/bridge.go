@@ -1,7 +1,7 @@
 // Package main is a C library over Lattigo's CKKS, for the lattigo backend of ckksml (ckksml/ckks/libraries/lattigo.py).
 //
 // Every Lattigo object (context, plaintext, ciphertext) lives in a table on the Go side and is named by a handle, a
-// positive 64-bit integer, so no Go pointer crosses into C. Functions return 0 on success and -1 on failure, with the
+// positive 64-bit integer, so no Go pointer crosses into C. Functions return 0 on success and a positive code on failure, with the
 // message, by the code the call returned, in ckl_last_error. Byte buffers are allocated with malloc and released by ckl_buffer_free.
 //
 // Scales are explicit: the caller (Python) gives the scale of every encoding and sets the canonical scale of a level
@@ -38,15 +38,14 @@ import (
 )
 
 type context struct {
-	params    ckks.Parameters
-	encoder   *ckks.Encoder // client side: encryption and decryption
-	mu        sync.Mutex    // guards pk, evk, workers and sealers
-	workers   chan *ckks.Evaluator
-	sealers   chan *sealer
-	sk        *rlwe.SecretKey
-	pk        *rlwe.PublicKey
-	evk       *rlwe.MemEvaluationKeySet
-	decryptor *rlwe.Decryptor
+	params  ckks.Parameters
+	mu      sync.Mutex // guards sk, pk, evk, workers, sealers and openers
+	workers chan *ckks.Evaluator
+	sealers chan *sealer
+	openers chan *opener
+	sk      *rlwe.SecretKey
+	pk      *rlwe.PublicKey
+	evk     *rlwe.MemEvaluationKeySet
 
 	// bootstrapping (ckl_boot_setup): its parameters, its evaluation keys, an evaluator made at the first
 	// bootstrap (its precomputed DFT matrices are large and shared) and the copies that run at the same time
@@ -236,7 +235,7 @@ func ckl_context_new(logN C.int, q *C.uint64_t, nq C.int, p *C.uint64_t, np C.in
 	if err != nil {
 		return fail(err)
 	}
-	ctx := &context{params: params, encoder: ckks.NewEncoder(params)}
+	ctx := &context{params: params}
 	ctx.setKeys(nil)
 	return output(out, ctx)
 }
@@ -272,7 +271,7 @@ func ckl_keygen(h C.uint64_t, steps *C.longlong, ns C.int) (rc C.int) {
 	}
 	ctx.setKeys(rlwe.NewMemEvaluationKeySet(rlk, gks...))
 	ctx.setPublicKey(ctx.pk)
-	ctx.decryptor = ckks.NewDecryptor(ctx.params, ctx.sk)
+	ctx.setSecretKey(ctx.sk)
 	if ctx.btp != nil {
 		btpEvk, _, err := ctx.btp.GenEvaluationKeys(ctx.sk)
 		if err != nil {
@@ -421,7 +420,7 @@ func ckl_key_load(h C.uint64_t, which C.int, buf *C.uchar, n C.size_t) (rc C.int
 		if err = decode(sk, data, ctx.params); err != nil {
 			return fail(err)
 		}
-		ctx.sk, ctx.decryptor = sk, ckks.NewDecryptor(ctx.params, sk)
+		ctx.setSecretKey(sk)
 	case keyPublic:
 		pk := new(rlwe.PublicKey)
 		if err = decode(pk, data, ctx.params); err != nil {
@@ -491,7 +490,7 @@ func ckl_boot_setup(h C.uint64_t, logScale C.int, logQP *C.double, depth *C.int)
 		btp.Mod1ParametersLiteral.LogMessageRatio += 16 - logN
 	}
 	ctx.mu.Lock()
-	ctx.params, ctx.encoder, ctx.btp = params, ckks.NewEncoder(params), &btp
+	ctx.params, ctx.btp = params, &btp
 	ctx.mu.Unlock()
 	*logQP = C.double(btp.BootstrappingParameters.LogQP())
 	*depth = C.int(btp.BootstrappingParameters.MaxLevel() - btp.ResidualParameters.MaxLevel())
@@ -668,11 +667,26 @@ func ckl_decrypt(h C.uint64_t, hct C.uint64_t, vals *C.double, n C.int) (rc C.in
 	if err != nil {
 		return fail(err)
 	}
-	if ctx.decryptor == nil {
+	ctx.mu.Lock()
+	sk, openers := ctx.sk, ctx.openers
+	ctx.mu.Unlock()
+	if sk == nil {
 		return fail(errors.New("no secret key"))
 	}
+	var w *opener
+	select {
+	case w = <-openers:
+	default:
+		w = &opener{ecd: ckks.NewEncoder(ctx.params), dec: ckks.NewDecryptor(ctx.params, sk)}
+	}
+	defer func() {
+		select {
+		case openers <- w:
+		default:
+		}
+	}()
 	values := make([]float64, ctx.params.MaxSlots())
-	if err = ctx.encoder.Decode(ctx.decryptor.DecryptNew(ct), values); err != nil {
+	if err = w.ecd.Decode(w.dec.DecryptNew(ct), values); err != nil {
 		return fail(err)
 	}
 	if int(n) > len(values) {
@@ -769,6 +783,22 @@ func keySet(evk *rlwe.MemEvaluationKeySet) rlwe.EvaluationKeySet {
 		return nil
 	}
 	return evk
+}
+
+// opener decrypts and decodes. A client may decrypt on several threads; each concurrent decryption takes its own
+// decryptor and encoder, as Lattigo asks of goroutines that share keys (ShallowCopy), and reads the secret key under
+// the lock, since loading a key replaces it.
+type opener struct {
+	ecd *ckks.Encoder
+	dec *rlwe.Decryptor
+}
+
+// setSecretKey installs the secret key; decryptors made with the previous key are dropped.
+func (ctx *context) setSecretKey(sk *rlwe.SecretKey) {
+	ctx.mu.Lock()
+	ctx.sk = sk
+	ctx.openers = make(chan *opener, runtime.NumCPU())
+	ctx.mu.Unlock()
 }
 
 // setPublicKey installs the public key; encryptors made with the previous key are dropped.
