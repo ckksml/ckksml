@@ -21,8 +21,11 @@ import (
 	"math"
 	"math/big"
 	"os"
+	"runtime"
 	"runtime/debug"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
@@ -31,12 +34,13 @@ import (
 
 type context struct {
 	params    ckks.Parameters
-	encoder   *ckks.Encoder
-	eval      *ckks.Evaluator
+	encoder   *ckks.Encoder // client side: encryption and decryption
+	mu        sync.Mutex    // guards pk, evk, workers and sealers
+	workers   chan *ckks.Evaluator
+	sealers   chan *sealer
 	sk        *rlwe.SecretKey
 	pk        *rlwe.PublicKey
 	evk       *rlwe.MemEvaluationKeySet
-	encryptor *rlwe.Encryptor
 	decryptor *rlwe.Decryptor
 }
 
@@ -65,13 +69,25 @@ func put(v any) C.uint64_t {
 	return C.uint64_t(next)
 }
 
-func get[T any](h C.uint64_t) (T, error) {
+func lookup(h C.uint64_t) (any, error) {
 	mu.Lock()
 	v, ok := objects[uint64(h)]
 	mu.Unlock()
-	var zero T
 	if !ok {
-		return zero, fmt.Errorf("unknown handle %d", uint64(h))
+		return nil, fmt.Errorf("unknown handle %d", uint64(h))
+	}
+	return v, nil
+}
+
+// get returns the object of a handle, waiting for it when an operation is still computing it.
+func get[T any](h C.uint64_t) (T, error) {
+	var zero T
+	v, err := lookup(h)
+	if err == nil {
+		v, err = resolve(v)
+	}
+	if err != nil {
+		return zero, err
 	}
 	t, ok := v.(T)
 	if !ok {
@@ -189,7 +205,7 @@ func ckl_context_new(logN C.int, q *C.uint64_t, nq C.int, p *C.uint64_t, np C.in
 		return fail(err)
 	}
 	ctx := &context{params: params, encoder: ckks.NewEncoder(params)}
-	ctx.eval = ckks.NewEvaluator(params, nil)
+	ctx.setKeys(nil)
 	return output(out, ctx)
 }
 
@@ -222,9 +238,8 @@ func ckl_keygen(h C.uint64_t, steps *C.longlong, ns C.int) (rc C.int) {
 	if len(ks) > 0 {
 		gks = kgen.GenGaloisKeysNew(ctx.params.GaloisElements(ks), ctx.sk)
 	}
-	ctx.evk = rlwe.NewMemEvaluationKeySet(rlk, gks...)
-	ctx.eval = ckks.NewEvaluator(ctx.params, ctx.evk)
-	ctx.encryptor = ckks.NewEncryptor(ctx.params, ctx.pk)
+	ctx.setKeys(rlwe.NewMemEvaluationKeySet(rlk, gks...))
+	ctx.setPublicKey(ctx.pk)
 	ctx.decryptor = ckks.NewDecryptor(ctx.params, ctx.sk)
 	return 0
 }
@@ -299,21 +314,22 @@ func ckl_key_load(h C.uint64_t, which C.int, buf *C.uchar, n C.size_t) (rc C.int
 		if err = pk.UnmarshalBinary(data); err != nil {
 			return fail(err)
 		}
-		ctx.pk, ctx.encryptor = pk, ckks.NewEncryptor(ctx.params, pk)
+		ctx.setPublicKey(pk)
 	case keyRelin, keyRotation:
 		part := new(rlwe.MemEvaluationKeySet)
 		if err = part.UnmarshalBinary(data); err != nil {
 			return fail(err)
 		}
-		if ctx.evk == nil {
-			ctx.evk = rlwe.NewMemEvaluationKeySet(nil)
+		evk := rlwe.NewMemEvaluationKeySet(nil)
+		if ctx.evk != nil {
+			evk.RelinearizationKey, evk.GaloisKeys = ctx.evk.RelinearizationKey, ctx.evk.GaloisKeys
 		}
 		if which == keyRelin {
-			ctx.evk.RelinearizationKey = part.RelinearizationKey
+			evk.RelinearizationKey = part.RelinearizationKey
 		} else {
-			ctx.evk.GaloisKeys = part.GaloisKeys
+			evk.GaloisKeys = part.GaloisKeys
 		}
-		ctx.eval = ckks.NewEvaluator(ctx.params, ctx.evk)
+		ctx.setKeys(evk)
 	default:
 		return fail(fmt.Errorf("unknown key kind %d", int(which)))
 	}
@@ -322,54 +338,76 @@ func ckl_key_load(h C.uint64_t, which C.int, buf *C.uchar, n C.size_t) (rc C.int
 
 // ------------------------------------------------------------------------------------------------- encode, encrypt
 
-func encode(ctx *context, vals *C.double, n C.int, level C.int, scale C.double) (*rlwe.Plaintext, error) {
-	if int(level) < 0 || int(level) > ctx.params.MaxLevel() {
-		return nil, fmt.Errorf("level %d outside 0..%d", int(level), ctx.params.MaxLevel())
+func encode(ctx *context, ecd *ckks.Encoder, values []float64, level int, scale float64) (*rlwe.Plaintext, error) {
+	if level < 0 || level > ctx.params.MaxLevel() {
+		return nil, fmt.Errorf("level %d outside 0..%d", level, ctx.params.MaxLevel())
 	}
-	if int(n) > ctx.params.MaxSlots() {
-		return nil, fmt.Errorf("%d values do not fit in %d slots", int(n), ctx.params.MaxSlots())
+	if len(values) > ctx.params.MaxSlots() {
+		return nil, fmt.Errorf("%d values do not fit in %d slots", len(values), ctx.params.MaxSlots())
 	}
-	pt := ckks.NewPlaintext(ctx.params, int(level))
-	pt.Scale = rlwe.NewScale(float64(scale))
-	if err := ctx.encoder.Encode(float64s(vals, n), pt); err != nil {
+	pt := ckks.NewPlaintext(ctx.params, level)
+	pt.Scale = rlwe.NewScale(scale)
+	if err := ecd.Encode(values, pt); err != nil {
 		return nil, err
 	}
 	return pt, nil
 }
 
+// ckl_plaintext encodes a vector on a worker (the values are copied first).
+//
 //export ckl_plaintext
-func ckl_plaintext(h C.uint64_t, vals *C.double, n C.int, level C.int, scale C.double, out *C.uint64_t) (rc C.int) {
-	defer guard(&rc)
+func ckl_plaintext(h C.uint64_t, vals *C.double, n C.int, level C.int, scale C.double, out *C.uint64_t) C.int {
 	ctx, err := get[*context](h)
 	if err != nil {
 		return fail(err)
 	}
-	pt, err := encode(ctx, vals, n, level, scale)
-	if err != nil {
-		return fail(err)
-	}
-	return output(out, pt)
+	values, lvl, s := float64s(vals, n), int(level), float64(scale)
+	return spawn(h, out, nil, func(e *ckks.Evaluator, _ []any) (any, error) {
+		return encode(ctx, e.Encoder, values, lvl, s)
+	})
 }
 
+// sealer encrypts on a worker: Lattigo's encryptors and encoders are not safe for concurrent use. Each encryptor
+// draws its randomness from its own generator, seeded from crypto/rand.
+type sealer struct {
+	ecd *ckks.Encoder
+	enc *rlwe.Encryptor
+}
+
+// ckl_encrypt encrypts a vector on a worker (the values are copied first).
+//
 //export ckl_encrypt
-func ckl_encrypt(h C.uint64_t, vals *C.double, n C.int, level C.int, scale C.double, out *C.uint64_t) (rc C.int) {
-	defer guard(&rc)
+func ckl_encrypt(h C.uint64_t, vals *C.double, n C.int, level C.int, scale C.double, out *C.uint64_t) C.int {
 	ctx, err := get[*context](h)
 	if err != nil {
 		return fail(err)
 	}
-	if ctx.encryptor == nil {
+	ctx.mu.Lock()
+	pk, sealers := ctx.pk, ctx.sealers
+	ctx.mu.Unlock()
+	if pk == nil {
 		return fail(errors.New("no public key"))
 	}
-	pt, err := encode(ctx, vals, n, level, scale)
-	if err != nil {
-		return fail(err)
-	}
-	ct, err := ctx.encryptor.EncryptNew(pt)
-	if err != nil {
-		return fail(err)
-	}
-	return output(out, ct)
+	values, lvl, s := float64s(vals, n), int(level), float64(scale)
+	return spawn(h, out, nil, func(_ *ckks.Evaluator, _ []any) (any, error) {
+		var w *sealer
+		select {
+		case w = <-sealers:
+		default:
+			w = &sealer{ecd: ckks.NewEncoder(ctx.params), enc: ckks.NewEncryptor(ctx.params, pk)}
+		}
+		defer func() {
+			select {
+			case sealers <- w:
+			default:
+			}
+		}()
+		pt, err := encode(ctx, w.ecd, values, lvl, s)
+		if err != nil {
+			return nil, err
+		}
+		return w.enc.EncryptNew(pt)
+	})
 }
 
 //export ckl_decrypt
@@ -398,36 +436,185 @@ func ckl_decrypt(h C.uint64_t, hct C.uint64_t, vals *C.double, n C.int) (rc C.in
 }
 
 // ----------------------------------------------------------------------------------------------------- arithmetic
+//
+// Operations are asynchronous: each call checks its operands, registers a promise for the result and returns its
+// handle at once; a goroutine computes the result as soon as the operands are ready. Python thus issues the
+// program while Go evaluates its independent operations on all cores, without changes to the programs. Every
+// goroutine computes with its own evaluator (Lattigo's evaluators hold buffers and are not safe for concurrent
+// use; the keys are shared and only read). Functions that read a result (decryption, serialization, ckl_info)
+// wait for it, and the error of a failed operation is reported there and by the operations that use its result.
 
-func ciphertexts(h C.uint64_t, handles ...C.uint64_t) (*context, []*rlwe.Ciphertext, error) {
-	ctx, err := get[*context](h)
-	if err != nil {
-		return nil, nil, err
+// promise is the result of an operation that runs on a worker goroutine.
+type promise struct {
+	done chan struct{}
+	v    any
+	err  error
+}
+
+// resolve waits for v when it is a promise.
+func resolve(v any) (any, error) {
+	if p, ok := v.(*promise); ok {
+		<-p.done
+		return p.v, p.err
 	}
-	cts := make([]*rlwe.Ciphertext, len(handles))
-	for i, hc := range handles {
-		if cts[i], err = get[*rlwe.Ciphertext](hc); err != nil {
-			return nil, nil, err
+	return v, nil
+}
+
+// limits bounds the operations: started and not yet finished (and so the memory of results not yet used), and
+// computing at the same time (and so the evaluators).
+type limits struct {
+	inflight chan struct{}
+	running  chan struct{}
+}
+
+var current atomic.Pointer[limits]
+
+func setThreads(n int) {
+	if n < 1 {
+		n = runtime.NumCPU()
+	}
+	runtime.GOMAXPROCS(n)
+	current.Store(&limits{inflight: make(chan struct{}, 4*n), running: make(chan struct{}, n)})
+}
+
+func init() {
+	n := runtime.GOMAXPROCS(0)
+	if v, err := strconv.Atoi(os.Getenv("CKKSML_NUM_THREADS")); err == nil && v > 0 {
+		n = v
+	}
+	setThreads(n)
+}
+
+// ckl_set_threads sets the number of operations computed at the same time (0: one per CPU).
+//
+//export ckl_set_threads
+func ckl_set_threads(n C.int) {
+	setThreads(int(n))
+}
+
+//export ckl_threads
+func ckl_threads() C.int {
+	return C.int(cap(current.Load().running))
+}
+
+// evaluator takes an evaluator of the context, or makes one; release gives it back.
+func (ctx *context) evaluator() (*ckks.Evaluator, func()) {
+	ctx.mu.Lock()
+	pool, evk := ctx.workers, ctx.evk
+	ctx.mu.Unlock()
+	var e *ckks.Evaluator
+	select {
+	case e = <-pool:
+	default:
+		e = ckks.NewEvaluator(ctx.params, keySet(evk))
+	}
+	return e, func() {
+		select {
+		case pool <- e:
+		default:
 		}
 	}
-	return ctx, cts, nil
+}
+
+// keySet is evk as an rlwe.EvaluationKeySet (a nil pointer must become a nil interface).
+func keySet(evk *rlwe.MemEvaluationKeySet) rlwe.EvaluationKeySet {
+	if evk == nil {
+		return nil
+	}
+	return evk
+}
+
+// setPublicKey installs the public key; encryptors made with the previous key are dropped.
+func (ctx *context) setPublicKey(pk *rlwe.PublicKey) {
+	ctx.mu.Lock()
+	ctx.pk = pk
+	ctx.sealers = make(chan *sealer, runtime.NumCPU())
+	ctx.mu.Unlock()
+}
+
+// setKeys installs the evaluation keys; evaluators made with the previous keys are dropped.
+func (ctx *context) setKeys(evk *rlwe.MemEvaluationKeySet) {
+	ctx.mu.Lock()
+	ctx.evk = evk
+	ctx.workers = make(chan *ckks.Evaluator, runtime.NumCPU())
+	ctx.mu.Unlock()
+}
+
+// spawn starts f on the results of the inputs and returns, in out, the handle of its result.
+func spawn(h C.uint64_t, out *C.uint64_t, inputs []C.uint64_t, f func(e *ckks.Evaluator, in []any) (any, error)) (rc C.int) {
+	defer guard(&rc)
+	ctx, err := get[*context](h)
+	if err != nil {
+		return fail(err)
+	}
+	values := make([]any, len(inputs))
+	for i, hi := range inputs {
+		if values[i], err = lookup(hi); err != nil {
+			return fail(err)
+		}
+	}
+	lim := current.Load()
+	lim.inflight <- struct{}{}
+	p := &promise{done: make(chan struct{})}
+	*out = put(p)
+	go func() {
+		defer func() { <-lim.inflight }()
+		defer close(p.done)
+		defer func() {
+			if r := recover(); r != nil {
+				p.err = fmt.Errorf("lattigo: %v", r)
+			}
+		}()
+		for i, v := range values {
+			if values[i], p.err = resolve(v); p.err != nil {
+				return
+			}
+		}
+		lim.running <- struct{}{}
+		defer func() { <-lim.running }()
+		e, release := ctx.evaluator()
+		defer release()
+		p.v, p.err = f(e, values)
+	}()
+	return 0
+}
+
+// asCiphertexts checks that every value is a ciphertext.
+func asCiphertexts(values []any) ([]*rlwe.Ciphertext, error) {
+	cts := make([]*rlwe.Ciphertext, len(values))
+	for i, v := range values {
+		ct, ok := v.(*rlwe.Ciphertext)
+		if !ok {
+			return nil, fmt.Errorf("operand %d is a %T, not a ciphertext", i, v)
+		}
+		cts[i] = ct
+	}
+	return cts, nil
+}
+
+// unary applies an operation to one ciphertext.
+func unary(h, a C.uint64_t, out *C.uint64_t, op func(*ckks.Evaluator, *rlwe.Ciphertext) (*rlwe.Ciphertext, error)) C.int {
+	return spawn(h, out, []C.uint64_t{a}, func(e *ckks.Evaluator, in []any) (any, error) {
+		cts, err := asCiphertexts(in)
+		if err != nil {
+			return nil, err
+		}
+		return op(e, cts[0])
+	})
 }
 
 // binary applies a ciphertext-ciphertext operation; the operands must have the same level and scale.
-func binary(h, a, b C.uint64_t, out *C.uint64_t, op func(*ckks.Evaluator, *rlwe.Ciphertext, *rlwe.Ciphertext) (*rlwe.Ciphertext, error)) (rc C.int) {
-	defer guard(&rc)
-	ctx, cts, err := ciphertexts(h, a, b)
-	if err != nil {
-		return fail(err)
-	}
-	if cts[0].Level() != cts[1].Level() {
-		return fail(fmt.Errorf("operands at levels %d and %d", cts[0].Level(), cts[1].Level()))
-	}
-	res, err := op(ctx.eval, cts[0], cts[1])
-	if err != nil {
-		return fail(err)
-	}
-	return output(out, res)
+func binary(h, a, b C.uint64_t, out *C.uint64_t, op func(*ckks.Evaluator, *rlwe.Ciphertext, *rlwe.Ciphertext) (*rlwe.Ciphertext, error)) C.int {
+	return spawn(h, out, []C.uint64_t{a, b}, func(e *ckks.Evaluator, in []any) (any, error) {
+		cts, err := asCiphertexts(in)
+		if err != nil {
+			return nil, err
+		}
+		if cts[0].Level() != cts[1].Level() {
+			return nil, fmt.Errorf("operands at levels %d and %d", cts[0].Level(), cts[1].Level())
+		}
+		return op(e, cts[0], cts[1])
+	})
 }
 
 //export ckl_add
@@ -451,35 +638,45 @@ func ckl_mul(h, a, b C.uint64_t, out *C.uint64_t) C.int {
 	})
 }
 
-//export ckl_add_inplace
-func ckl_add_inplace(h, acc, b C.uint64_t) (rc C.int) {
-	defer guard(&rc)
-	ctx, cts, err := ciphertexts(h, acc, b)
-	if err != nil {
-		return fail(err)
+// ckl_sum adds n ciphertexts of the same level and scale.
+//
+//export ckl_sum
+func ckl_sum(h C.uint64_t, handles *C.uint64_t, n C.int, out *C.uint64_t) C.int {
+	if n < 1 {
+		return fail(errors.New("empty sum"))
 	}
-	if err = ctx.eval.Add(cts[0], cts[1], cts[0]); err != nil {
-		return fail(err)
-	}
-	return 0
+	hs := append([]C.uint64_t(nil), unsafe.Slice((*C.uint64_t)(unsafe.Pointer(handles)), int(n))...)
+	return spawn(h, out, hs, func(e *ckks.Evaluator, in []any) (any, error) {
+		cts, err := asCiphertexts(in)
+		if err != nil {
+			return nil, err
+		}
+		acc := cts[0].CopyNew()
+		for i := 1; i < len(cts); i++ {
+			if cts[i].Level() != acc.Level() {
+				return nil, fmt.Errorf("sum over levels %d and %d", acc.Level(), cts[i].Level())
+			}
+			if err = e.Add(acc, cts[i], acc); err != nil {
+				return nil, err
+			}
+		}
+		return acc, nil
+	})
 }
 
 // plain applies a ciphertext-plaintext operation.
-func plain(h, a, p C.uint64_t, out *C.uint64_t, op func(*ckks.Evaluator, *rlwe.Ciphertext, *rlwe.Plaintext) (*rlwe.Ciphertext, error)) (rc C.int) {
-	defer guard(&rc)
-	ctx, cts, err := ciphertexts(h, a)
-	if err != nil {
-		return fail(err)
-	}
-	pt, err := get[*rlwe.Plaintext](p)
-	if err != nil {
-		return fail(err)
-	}
-	res, err := op(ctx.eval, cts[0], pt)
-	if err != nil {
-		return fail(err)
-	}
-	return output(out, res)
+func plain(h, a, p C.uint64_t, out *C.uint64_t, op func(*ckks.Evaluator, *rlwe.Ciphertext, *rlwe.Plaintext) (*rlwe.Ciphertext, error)) C.int {
+	return spawn(h, out, []C.uint64_t{a, p}, func(e *ckks.Evaluator, in []any) (any, error) {
+		ct, ok := in[0].(*rlwe.Ciphertext)
+		if !ok {
+			return nil, fmt.Errorf("operand 0 is a %T, not a ciphertext", in[0])
+		}
+		pt, ok := in[1].(*rlwe.Plaintext)
+		if !ok {
+			return nil, fmt.Errorf("operand 1 is a %T, not a plaintext", in[1])
+		}
+		return op(e, ct, pt)
+	})
 }
 
 //export ckl_add_plain
@@ -508,18 +705,13 @@ func ckl_mul_plain(h, a, p C.uint64_t, out *C.uint64_t) C.int {
 // ckl_add_const adds a real constant, encoded at the scale of the ciphertext.
 //
 //export ckl_add_const
-func ckl_add_const(h, a C.uint64_t, c C.double, out *C.uint64_t) (rc C.int) {
-	defer guard(&rc)
-	ctx, cts, err := ciphertexts(h, a)
-	if err != nil {
-		return fail(err)
-	}
-	// AddNew would give the result the default scale of the parameters; a copy keeps the scale of the operand.
-	res := cts[0].CopyNew()
-	if err = ctx.eval.Add(cts[0], float64(c), res); err != nil {
-		return fail(err)
-	}
-	return output(out, res)
+func ckl_add_const(h, a C.uint64_t, c C.double, out *C.uint64_t) C.int {
+	value := float64(c)
+	return unary(h, a, out, func(e *ckks.Evaluator, x *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+		// AddNew would give the result the default scale of the parameters; a copy keeps the scale of the operand.
+		res := x.CopyNew()
+		return res, e.Add(x, value, res)
+	})
 }
 
 // rounded is round(c * scale) as an integer.
@@ -556,114 +748,97 @@ func mulInt(e *ckks.Evaluator, ct *rlwe.Ciphertext, c, scale float64, out *rlwe.
 // ckl_mul_const multiplies by the constant c encoded at scale (no rescale).
 //
 //export ckl_mul_const
-func ckl_mul_const(h, a C.uint64_t, c, scale C.double, out *C.uint64_t) (rc C.int) {
-	defer guard(&rc)
-	ctx, cts, err := ciphertexts(h, a)
-	if err != nil {
-		return fail(err)
-	}
-	res := cts[0].CopyNew()
-	if err = mulInt(ctx.eval, cts[0], float64(c), float64(scale), res); err != nil {
-		return fail(err)
-	}
-	return output(out, res)
+func ckl_mul_const(h, a C.uint64_t, c, scale C.double, out *C.uint64_t) C.int {
+	value, s := float64(c), float64(scale)
+	return unary(h, a, out, func(e *ckks.Evaluator, x *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+		res := x.CopyNew()
+		return res, mulInt(e, x, value, s, res)
+	})
 }
 
 // ckl_wsum is sum_i w_i * ct_i with every w_i encoded at scale (no rescale); the ciphertexts must share a level
 // and a scale.
 //
 //export ckl_wsum
-func ckl_wsum(h C.uint64_t, handles *C.uint64_t, ws *C.double, n C.int, scale C.double, out *C.uint64_t) (rc C.int) {
-	defer guard(&rc)
+func ckl_wsum(h C.uint64_t, handles *C.uint64_t, ws *C.double, n C.int, scale C.double, out *C.uint64_t) C.int {
 	if n < 1 {
 		return fail(errors.New("empty weighted sum"))
 	}
-	hs := unsafe.Slice((*C.uint64_t)(unsafe.Pointer(handles)), int(n))
-	ctx, cts, err := ciphertexts(h, hs...)
-	if err != nil {
-		return fail(err)
-	}
-	weights := float64s(ws, n)
-	acc := cts[0].CopyNew()
-	if err = mulInt(ctx.eval, cts[0], weights[0], float64(scale), acc); err != nil {
-		return fail(err)
-	}
-	tmp := cts[0].CopyNew()
-	for i := 1; i < len(cts); i++ {
-		if cts[i].Level() != acc.Level() {
-			return fail(fmt.Errorf("weighted sum over levels %d and %d", acc.Level(), cts[i].Level()))
+	hs := append([]C.uint64_t(nil), unsafe.Slice((*C.uint64_t)(unsafe.Pointer(handles)), int(n))...)
+	weights, s := float64s(ws, n), float64(scale)
+	return spawn(h, out, hs, func(e *ckks.Evaluator, in []any) (any, error) {
+		cts, err := asCiphertexts(in)
+		if err != nil {
+			return nil, err
 		}
-		if err = mulInt(ctx.eval, cts[i], weights[i], float64(scale), tmp); err != nil {
-			return fail(err)
+		acc := cts[0].CopyNew()
+		if err = mulInt(e, cts[0], weights[0], s, acc); err != nil {
+			return nil, err
 		}
-		if err = ctx.eval.Add(acc, tmp, acc); err != nil {
-			return fail(err)
+		tmp := cts[0].CopyNew()
+		for i := 1; i < len(cts); i++ {
+			if cts[i].Level() != acc.Level() {
+				return nil, fmt.Errorf("weighted sum over levels %d and %d", acc.Level(), cts[i].Level())
+			}
+			if err = mulInt(e, cts[i], weights[i], s, tmp); err != nil {
+				return nil, err
+			}
+			if err = e.Add(acc, tmp, acc); err != nil {
+				return nil, err
+			}
 		}
-	}
-	return output(out, acc)
+		return acc, nil
+	})
 }
 
 //export ckl_neg
-func ckl_neg(h, a C.uint64_t, out *C.uint64_t) (rc C.int) {
-	defer guard(&rc)
-	ctx, cts, err := ciphertexts(h, a)
-	if err != nil {
-		return fail(err)
-	}
-	res := cts[0].CopyNew()
-	if err = ctx.eval.Mul(cts[0], -1, res); err != nil {
-		return fail(err)
-	}
-	res.Scale = cts[0].Scale
-	return output(out, res)
+func ckl_neg(h, a C.uint64_t, out *C.uint64_t) C.int {
+	return unary(h, a, out, func(e *ckks.Evaluator, x *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+		res := x.CopyNew()
+		if err := e.Mul(x, -1, res); err != nil {
+			return nil, err
+		}
+		res.Scale = x.Scale
+		return res, nil
+	})
 }
 
 // ckl_rescale divides by the last prime and sets the scale of the result to scale (the canonical scale of the
 // level below; it differs from the exact quotient by rounding of the float scales only).
 //
 //export ckl_rescale
-func ckl_rescale(h, a C.uint64_t, scale C.double, out *C.uint64_t) (rc C.int) {
-	defer guard(&rc)
-	ctx, cts, err := ciphertexts(h, a)
-	if err != nil {
-		return fail(err)
-	}
-	if cts[0].Level() == 0 {
-		return fail(errors.New("the ciphertext has no level left"))
-	}
-	res := ckks.NewCiphertext(ctx.params, cts[0].Degree(), cts[0].Level()-1)
-	if err = ctx.eval.Rescale(cts[0], res); err != nil {
-		return fail(err)
-	}
-	res.Scale = rlwe.NewScale(float64(scale))
-	return output(out, res)
+func ckl_rescale(h, a C.uint64_t, scale C.double, out *C.uint64_t) C.int {
+	s := float64(scale)
+	return unary(h, a, out, func(e *ckks.Evaluator, x *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+		if x.Level() == 0 {
+			return nil, errors.New("the ciphertext has no level left")
+		}
+		res := ckks.NewCiphertext(*e.GetParameters(), x.Degree(), x.Level()-1)
+		if err := e.Rescale(x, res); err != nil {
+			return nil, err
+		}
+		res.Scale = rlwe.NewScale(s)
+		return res, nil
+	})
 }
 
 //export ckl_drop_level
-func ckl_drop_level(h, a C.uint64_t, levels C.int, out *C.uint64_t) (rc C.int) {
-	defer guard(&rc)
-	ctx, cts, err := ciphertexts(h, a)
-	if err != nil {
-		return fail(err)
-	}
-	if int(levels) < 0 || int(levels) > cts[0].Level() {
-		return fail(fmt.Errorf("cannot drop %d levels from level %d", int(levels), cts[0].Level()))
-	}
-	return output(out, ctx.eval.DropLevelNew(cts[0], int(levels)))
+func ckl_drop_level(h, a C.uint64_t, levels C.int, out *C.uint64_t) C.int {
+	k := int(levels)
+	return unary(h, a, out, func(e *ckks.Evaluator, x *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+		if k < 0 || k > x.Level() {
+			return nil, fmt.Errorf("cannot drop %d levels from level %d", k, x.Level())
+		}
+		return e.DropLevelNew(x, k), nil
+	})
 }
 
 //export ckl_rotate
-func ckl_rotate(h, a C.uint64_t, k C.longlong, out *C.uint64_t) (rc C.int) {
-	defer guard(&rc)
-	ctx, cts, err := ciphertexts(h, a)
-	if err != nil {
-		return fail(err)
-	}
-	res, err := ctx.eval.RotateNew(cts[0], int(k))
-	if err != nil {
-		return fail(err)
-	}
-	return output(out, res)
+func ckl_rotate(h, a C.uint64_t, k C.longlong, out *C.uint64_t) C.int {
+	step := int(k)
+	return unary(h, a, out, func(e *ckks.Evaluator, x *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+		return e.RotateNew(x, step)
+	})
 }
 
 //export ckl_info

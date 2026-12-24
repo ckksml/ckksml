@@ -276,3 +276,33 @@ def test_plaintext_cache_is_bounded_in_bytes():
     assert cache.get(("big",)) is None and cache.nbytes == 80
     cache.put(("a",), "pa2", 10, a)                                     # replacing an entry updates the size
     assert cache.nbytes == 50 and cache.get(("a",), a) == "pa2"
+
+
+@needs_lattigo
+def test_lattigo_reports_errors_of_background_operations():
+    from ckksml.ckks.libraries.lattigo import LattigoContext, LattigoLibrary, _call, _native
+
+    lib = _native()
+    ctx = LattigoContext(LattigoLibrary(), 1 << 12, 2, 40, 60, 1, "none", 8)
+    ctx.keygen([])
+    ct = ctx.encrypt(np.arange(8.0))
+    low = ctx.wrap(_call(lib.ckl_drop_level, ctx.h, ct.h, 2), 0)
+    bad = ctx.wrap(_call(lib.ckl_rescale, ctx.h, low.h, 1.0), 0)     # returns at once; fails in the background
+    later = ctx.wrap(_call(lib.ckl_neg, ctx.h, bad.h), 0)             # an operation on the failed result
+    for c in (bad, later):
+        with pytest.raises(RuntimeError, match="no level left"):
+            ctx.decrypt(c)
+    np.testing.assert_allclose(ctx.decrypt(ct), np.arange(8.0), atol=1e-6)
+
+
+@needs_lattigo
+def test_lattigo_thread_count():
+    lib = get_library("lattigo")
+    before = lib.current_threads()
+    try:
+        lib.set_threads(3)
+        assert lib.current_threads() == 3
+        lib.set_threads(None)
+        assert lib.current_threads() >= 1
+    finally:
+        lib.set_threads(before)

@@ -11,6 +11,9 @@
 - `backend="lattigo"`: Tune Insight's Lattigo through a C bridge shipped as the `ckksml-lattigo` package
   (`native/lattigo`; built from source with Go for now). Rings up to 2^17 with several special primes, so the
   deep models (k-NN, ensembles with encrypted labels) run as on OpenFHE.
+- The Lattigo backend computes independent operations in parallel: the bridge returns at once and evaluates
+  each operation on a worker when its operands are ready. On 16 cores the random forest of the benchmark
+  (256 rows) runs in 2.7 s, against 20.6 s on one core and 7.8 s with OpenFHE on 16 cores.
 - The polynomial approximations, the Chebyshev coefficients and the sign designs no longer depend on the
   installed library, so a model compiles to the same program on every backend.
 - OpenFHE is also loaded from the `ckksml-openfhe` wheels when they are installed.

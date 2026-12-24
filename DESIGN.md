@@ -138,6 +138,15 @@ batches) with two differences:
   programs (k-NN, ensembles with labels) possible.
 - a scalar c multiplies a ciphertext as the integer round(c * Delta_l), which needs no encoding, and a weighted
   sum is one call to the bridge.
+- the bridge is asynchronous. An operation registers a promise for its result and returns its handle at once;
+  a goroutine computes it when its operands are ready, with an evaluator of its own (Lattigo's evaluators,
+  encoders and encryptors are not safe for concurrent use; the keys are shared and only read). Python thus
+  issues the program while its independent operations run on all cores, without changes to the programs: the
+  random forest of the benchmark (256 rows, N = 2^15) runs in 2.7 s on 16 cores instead of 20.6 s on one.
+  Decryption, serialization and `ckl_info` wait for the result, and an error is reported where the result is
+  used. The number of operations started and not finished is bounded (4 per thread), and so is the memory of
+  results not yet used. `CKKSParams(n_threads=...)` or `CKKSML_NUM_THREADS` sets the number of threads (default:
+  one per CPU).
 
 Memory is bounded in three places. Before key generation, ckksml estimates the memory of the evaluation keys
 (SEAL and Lattigo) and raises a `MemoryError` when it exceeds 75% of the physical memory, instead of letting the

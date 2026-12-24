@@ -74,7 +74,9 @@ _SIGNATURES = {
     "ckl_add": (ctypes.c_int, [_H, _H, _H, _PH]),
     "ckl_sub": (ctypes.c_int, [_H, _H, _H, _PH]),
     "ckl_mul": (ctypes.c_int, [_H, _H, _H, _PH]),
-    "ckl_add_inplace": (ctypes.c_int, [_H, _H, _H]),
+    "ckl_sum": (ctypes.c_int, [_H, _PH, ctypes.c_int, _PH]),
+    "ckl_set_threads": (None, [ctypes.c_int]),
+    "ckl_threads": (ctypes.c_int, []),
     "ckl_add_plain": (ctypes.c_int, [_H, _H, _H, _PH]),
     "ckl_sub_plain": (ctypes.c_int, [_H, _H, _H, _PH]),
     "ckl_mul_plain": (ctypes.c_int, [_H, _H, _H, _PH]),
@@ -163,15 +165,21 @@ class _Handle:
 
 
 class LattigoCiphertext(_Handle):
-    """A ciphertext; ``level`` is its number of remaining rescalings."""
+    """A ciphertext; ``level`` is its number of remaining rescalings.
+
+    The bridge computes operations in the background, so a new ciphertext may still be computing: its level is
+    given by the operation that makes it (asking the bridge would wait for the result). It is read from the
+    bridge only for ciphertexts that come from outside (encryption, deserialization)."""
 
     __slots__ = ("level",)
 
-    def __init__(self, h: int):
+    def __init__(self, h: int, level: int | None = None):
         super().__init__(h)
-        level, scale = ctypes.c_int(0), ctypes.c_double(0.0)
-        _check(_native().ckl_info(h, ctypes.byref(level), ctypes.byref(scale)))
-        self.level = level.value
+        if level is None:
+            lv, scale = ctypes.c_int(0), ctypes.c_double(0.0)
+            _check(_native().ckl_info(h, ctypes.byref(lv), ctypes.byref(scale)))
+            level = lv.value
+        self.level = int(level)
 
     def __repr__(self) -> str:
         return f"<Lattigo ciphertext at level {self.level}>"
@@ -228,6 +236,14 @@ class LattigoLibrary(CKKSLibrary):
         if unsupported:
             raise ValueError("The lattigo backend does not support " + "; ".join(unsupported)
                              + ". Use the default values, or backend='openfhe'.")
+
+    def current_threads(self) -> int:
+        return int(_native().ckl_threads())
+
+    def set_threads(self, n: int | None) -> None:
+        """Operations computed at the same time (None or 0: one per CPU; ``CKKSML_NUM_THREADS`` sets the
+        default)."""
+        _native().ckl_set_threads(int(n or 0))
 
     def _candidates(self, params: CKKSParams) -> tuple[int, ...]:
         if params.ring_dim is not None:
@@ -346,8 +362,8 @@ class LattigoContext(LibraryContext):
         arr, ptr = _doubles(full)
         return _Handle(_call(_native().ckl_plaintext, self.h, ptr, len(arr), int(level), float(scale)))
 
-    def wrap(self, h: int) -> LattigoCiphertext:
-        return LattigoCiphertext(h)
+    def wrap(self, h: int, level: int | None = None) -> LattigoCiphertext:
+        return LattigoCiphertext(h, level)
 
     # ------------------------------------------------------------------ keys
     def estimate_key_bytes(self, n_rotations: int) -> int:
@@ -366,7 +382,8 @@ class LattigoContext(LibraryContext):
     # ------------------------------------------------------------------ client
     def encrypt(self, vec: np.ndarray) -> LattigoCiphertext:
         arr, ptr = _doubles(self._full(vec))
-        return self.wrap(_call(_native().ckl_encrypt, self.h, ptr, len(arr), self.depth, self.scales[self.depth]))
+        return self.wrap(_call(_native().ckl_encrypt, self.h, ptr, len(arr), self.depth, self.scales[self.depth]),
+                         self.depth)
 
     def decrypt(self, ct: LattigoCiphertext, length: int | None = None) -> np.ndarray:
         out = np.empty(self.full_slots, dtype=np.float64)
@@ -436,8 +453,9 @@ class LattigoBackend(Backend):
         self.scales = ctx.scales
         self._pt_cache = PlaintextCache(max_cache_bytes)
 
-    def _new(self, fn, *args) -> LattigoCiphertext:
-        return self.ctx.wrap(_call(fn, self.ctx.h, *args))
+    def _new(self, level: int, fn, *args) -> LattigoCiphertext:
+        """The ciphertext made by ``fn`` (a bridge operation, which returns before computing) at ``level``."""
+        return self.ctx.wrap(_call(fn, self.ctx.h, *args), level)
 
     # ------------------------------------------------------------------ levels and scales
     @staticmethod
@@ -448,7 +466,7 @@ class LattigoBackend(Backend):
         if ct.level == 0:
             raise RuntimeError("The Lattigo ciphertext has no level left; the compiled depth is too small "
                                "(please report it)")
-        return self._new(self.lib.ckl_rescale, ct.h, self.scales[ct.level - 1])
+        return self._new(ct.level - 1, self.lib.ckl_rescale, ct.h, self.scales[ct.level - 1])
 
     def _drop_to(self, ct: LattigoCiphertext, level: int) -> LattigoCiphertext:
         """``ct`` at a lower ``level``, with the exact scale of that level."""
@@ -458,10 +476,10 @@ class LattigoBackend(Backend):
         if current < level:
             raise RuntimeError("cannot raise the level of a ciphertext")
         if current > level + 1:
-            ct = self._new(self.lib.ckl_drop_level, ct.h, current - level - 1)
+            ct = self._new(level + 1, self.lib.ckl_drop_level, ct.h, current - level - 1)
         scale = self.scales[level] * self.ctx.primes[level + 1] / self.scales[current]
-        ct = self._new(self.lib.ckl_mul_const, ct.h, 1.0, scale)
-        return self._new(self.lib.ckl_rescale, ct.h, self.scales[level])
+        ct = self._new(level + 1, self.lib.ckl_mul_const, ct.h, 1.0, scale)
+        return self._new(level, self.lib.ckl_rescale, ct.h, self.scales[level])
 
     def _align(self, a, b):
         if a.level == b.level:
@@ -491,10 +509,10 @@ class LattigoBackend(Backend):
             c = self._constant(b)
             if isinstance(c, np.ndarray):
                 pt = self._plain(c, a.level, self.scales[a.level])
-                return self._new(self.lib.ckl_add_plain, a.h, pt.h)
-            return a if c == 0.0 else self._new(self.lib.ckl_add_const, a.h, float(c))
+                return self._new(a.level, self.lib.ckl_add_plain, a.h, pt.h)
+            return a if c == 0.0 else self._new(a.level, self.lib.ckl_add_const, a.h, float(c))
         a, b = self._align(a, b)
-        return self._new(self.lib.ckl_add, a.h, b.h)
+        return self._new(a.level, self.lib.ckl_add, a.h, b.h)
 
     def sub(self, a, b):
         self.ops["add"] += 1
@@ -502,13 +520,13 @@ class LattigoBackend(Backend):
             c = self._constant(b)
             if isinstance(c, np.ndarray):
                 pt = self._plain(c, a.level, self.scales[a.level])
-                return self._new(self.lib.ckl_sub_plain, a.h, pt.h)
-            return a if c == 0.0 else self._new(self.lib.ckl_add_const, a.h, -float(c))
+                return self._new(a.level, self.lib.ckl_sub_plain, a.h, pt.h)
+            return a if c == 0.0 else self._new(a.level, self.lib.ckl_add_const, a.h, -float(c))
         a, b = self._align(a, b)
-        return self._new(self.lib.ckl_sub, a.h, b.h)
+        return self._new(a.level, self.lib.ckl_sub, a.h, b.h)
 
     def neg(self, a):
-        return self._new(self.lib.ckl_neg, a.h)
+        return self._new(a.level, self.lib.ckl_neg, a.h)
 
     def mul(self, a, b):
         self.ops["mul"] += 1
@@ -517,17 +535,17 @@ class LattigoBackend(Backend):
             scale = self.scales[a.level]
             if isinstance(c, np.ndarray):
                 pt = self._plain(c, a.level, scale)
-                ct = self._new(self.lib.ckl_mul_plain, a.h, pt.h)
+                ct = self._new(a.level, self.lib.ckl_mul_plain, a.h, pt.h)
             else:
                 if c == 1.0:
                     return a
                 if c == -1.0:
                     return self.neg(a)
-                ct = self._new(self.lib.ckl_mul_const, a.h, float(c), scale)
+                ct = self._new(a.level, self.lib.ckl_mul_const, a.h, float(c), scale)
             return self._rescale(ct)
         self.ops["mul_ct"] += 1
         a, b = self._align(a, b)
-        return self._rescale(self._new(self.lib.ckl_mul, a.h, b.h))
+        return self._rescale(self._new(a.level, self.lib.ckl_mul, a.h, b.h))
 
     def wsum(self, values, weights, bias=None):
         self.ops["wsum"] += 1
@@ -536,7 +554,7 @@ class LattigoBackend(Backend):
         cts = [self._drop_to(v, level) for v in values]
         handles = (ctypes.c_uint64 * len(cts))(*(v.h for v in cts))
         arr, ptr = _doubles(np.asarray([float(w) for w in weights]))
-        out = self._rescale(self._new(self.lib.ckl_wsum, handles, ptr, len(cts), self.scales[level]))
+        out = self._rescale(self._new(level, self.lib.ckl_wsum, handles, ptr, len(cts), self.scales[level]))
         if bias is not None:
             out = self.add(out, bias)
         return out
@@ -547,18 +565,15 @@ class LattigoBackend(Backend):
             return a
         self.rotations.add(k)
         self.ops["rotate"] += 1
-        return self._new(self.lib.ckl_rotate, a.h, k)
+        return self._new(a.level, self.lib.ckl_rotate, a.h, k)
 
     def sum(self, values):
         values = list(values)
         if len(values) == 1:
             return values[0]
         level = min(v.level for v in values)
-        # every wrapper is held in a local until its call returns: a collected wrapper frees its Go object
-        first, second = self._drop_to(values[0], level), self._drop_to(values[1], level)
-        acc = self._new(self.lib.ckl_add, first.h, second.h)
-        for v in values[2:]:
-            term = self._drop_to(v, level)
-            _check(self.lib.ckl_add_inplace(self.ctx.h, acc.h, term.h))
+        # the wrappers are held until the call returns: a collected wrapper frees its Go object
+        terms = [self._drop_to(v, level) for v in values]
+        handles = (ctypes.c_uint64 * len(terms))(*(v.h for v in terms))
         self.ops["add"] += len(values) - 1
-        return acc
+        return self._new(level, self.lib.ckl_sum, handles, len(terms))
