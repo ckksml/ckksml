@@ -159,7 +159,8 @@ def test_warns_when_activations_change_predictions():
                          ckks_params=CKKSParams(backend="simulation", bootstrapping=True)).fit(X, y)
     with pytest.warns(CKKSApproximationWarning, match="range_mode='data'"):
         deep.compile(X)
-    shallow = MLPClassifier(hidden_layer_sizes=(16,) * 2, max_iter=500, random_state=0).fit(X, y)
+    shallow = MLPClassifier(hidden_layer_sizes=(16,) * 2, max_iter=500, random_state=0,
+                            ckks_params=CKKSParams(backend="simulation")).fit(X, y)
     with warnings.catch_warnings():
         warnings.simplefilter("error", CKKSApproximationWarning)
         shallow.compile(X)

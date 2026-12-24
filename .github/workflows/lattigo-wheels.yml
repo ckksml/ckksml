@@ -56,7 +56,7 @@ jobs:
         if: matrix.arch == 'x86_64'
         working-directory: native/lattigo
         env:
-          GOFLAGS: -mod=vendor
+          GOFLAGS: -mod=readonly
         run: |
           set -euo pipefail
           test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
