@@ -94,7 +94,9 @@ the input, use a constant shift.
 ring dimension for a depth and a scaling factor, and creates or loads a context. `LibraryContext` holds the keys,
 encrypts and decrypts, serializes the context, keys and ciphertexts for deployment, and returns the evaluator
 that runs programs on ciphertexts. A model chooses its library with `CKKSParams(backend=...)`; without it, the
-environment variable `CKKSML_BACKEND` or the first installed library (OpenFHE, then Lattigo, then SEAL) is used. Deployment
+environment variable `CKKSML_BACKEND`, or else the first installed library (OpenFHE, then Lattigo, then SEAL) that can
+run the program: one that is too shallow for it, lacks a parameter or does not load is passed over, and when none
+can run it the error gives the reason of each. A library named by the user is never replaced. Deployment
 files record the backend, and clients and servers refuse payloads from another one.
 
 Libraries were chosen among those that implement CKKS, are used in the research community and are maintained.

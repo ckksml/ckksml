@@ -31,6 +31,45 @@ def test_backend_names_are_checked():
     assert CKKSParams().backend is None
 
 
+def _refuse(monkeypatch, name, message):
+    """Make the library ``name`` refuse every model at compile, as SEAL refuses a model deeper than it allows."""
+    lib = get_library(name)
+
+    def check_params(params):
+        raise ValueError(message)
+
+    monkeypatch.setattr(lib, "check_params", check_params)
+
+
+@pytest.mark.skipif(len(INSTALLED) < 2, reason="needs two CKKS libraries")
+def test_compile_falls_back_to_the_next_library_that_can_run_the_model(monkeypatch, binary_data):
+    Xtr, Xte, ytr, _ = binary_data
+    monkeypatch.delenv("CKKSML_BACKEND", raising=False)
+    first, second = [name for name in PREFERENCE if name in INSTALLED][:2]
+    _refuse(monkeypatch, first, f"No secure {first} ring for this depth")
+    m = cs.LogisticRegression(ckks_params=dict(FAST, backend=None)).fit(Xtr, ytr).compile(Xtr)
+    assert m.fhe_circuit_.context.library.name == second
+    np.testing.assert_array_equal(m.predict(Xte[:4], fhe="simulate"), m.predict(Xte[:4]))
+    # a library named in the parameters is used or refused, never replaced
+    with pytest.raises(ValueError, match=f"No secure {first} ring"):
+        cs.LogisticRegression(ckks_params=dict(FAST, backend=first)).fit(Xtr, ytr).compile(Xtr)
+    monkeypatch.setenv("CKKSML_BACKEND", first)
+    with pytest.raises(ValueError, match=f"No secure {first} ring"):
+        cs.LogisticRegression(ckks_params=dict(FAST, backend=None)).fit(Xtr, ytr).compile(Xtr)
+
+
+@pytest.mark.skipif(len(INSTALLED) < 2, reason="needs two CKKS libraries")
+def test_compile_gives_the_reason_of_each_library_when_none_can_run_the_model(monkeypatch, binary_data):
+    Xtr, _, ytr, _ = binary_data
+    monkeypatch.delenv("CKKSML_BACKEND", raising=False)
+    for name in INSTALLED:
+        _refuse(monkeypatch, name, f"{name} has no ring for this depth")
+    with pytest.raises(ValueError, match="None of the installed CKKS libraries") as info:
+        cs.LogisticRegression(ckks_params=dict(FAST, backend=None)).fit(Xtr, ytr).compile(Xtr)
+    for name in INSTALLED:
+        assert f"{name}: {name} has no ring for this depth." in str(info.value)
+
+
 def test_default_backend_follows_the_environment(monkeypatch):
     monkeypatch.setenv("CKKSML_BACKEND", INSTALLED[0])
     assert default_backend() == INSTALLED[0]

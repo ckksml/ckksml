@@ -53,7 +53,8 @@ class CKKSParams:
             ``CKKSML_NUM_THREADS``). SEAL runs on one thread.
         extra: free-form values kept with the parameters.
         backend: CKKS library that runs the model: ``"openfhe"``, ``"lattigo"`` or ``"seal"``. ``None`` = the
-            ``CKKSML_BACKEND`` environment variable, else the first installed library (in that order).
+            ``CKKSML_BACKEND`` environment variable, else the first installed library, in that order, that can run
+            the model (a model too deep for SEAL runs on Lattigo or OpenFHE when one of them is installed).
     """
 
     security_level: str = "128_classic"

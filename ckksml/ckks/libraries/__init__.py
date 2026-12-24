@@ -11,8 +11,9 @@ lattigo    ckksml-lattigo       Tune Insight's Lattigo (Go) through a C bridge; 
                                 special primes, 128/192/256-bit classical security
 =========  ===================  ==================================================================================
 
-A model uses ``CKKSParams(backend=...)`` when it is set. Otherwise the ``CKKSML_BACKEND`` environment variable, and
-otherwise the first library of ``PREFERENCE`` that is installed.
+A model uses ``CKKSParams(backend=...)`` when it is set, otherwise the ``CKKSML_BACKEND`` environment variable.
+Otherwise ``compile`` tries the installed libraries in the order of ``PREFERENCE`` and keeps the first that can run
+the model; ``default_backend()`` is the first installed one.
 """
 
 from __future__ import annotations
@@ -50,7 +51,8 @@ def available_backends() -> list[str]:
 
 
 def default_backend() -> str:
-    """The library used when ``CKKSParams.backend`` is not set."""
+    """``CKKSML_BACKEND``, else the first installed library: the one a model uses when ``CKKSParams.backend`` is
+    not set, unless it cannot run that model (``compile`` then tries the next)."""
     env = os.environ.get("CKKSML_BACKEND")
     if env:
         if env not in _REGISTRY:

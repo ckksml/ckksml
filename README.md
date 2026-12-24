@@ -159,8 +159,9 @@ ckksml runs the same compiled program on three CKKS libraries:
 | `lattigo` | `ckksml-lattigo`, built from source with Go for now | Linux and Windows (macOS not yet tested) | All models; rings up to 2^17; parallel on all cores |
 | `seal` | `seal-python`, brought by `pip install ckksml` on Windows, macOS with Apple silicon and Linux x86-64 with Python 3.14; elsewhere `pip install "ckksml[seal]"` | Linux x86-64, macOS on Apple silicon, Windows | Rings up to 2^15 (about 20 levels of 40 bits), one thread |
 
-ckksml uses the first backend that is installed, in the order above. To choose one, pass it in the parameters or
-set `CKKSML_BACKEND`:
+ckksml uses the first installed backend, in the order above, that can run the model: on a machine with SEAL and
+Lattigo, a logistic regression runs on SEAL and a k-NN, deeper than SEAL allows, on Lattigo. To choose one, pass it
+in the parameters or set `CKKSML_BACKEND`; a backend chosen this way is never replaced by another:
 
 ```python
 from ckksml import CKKSParams

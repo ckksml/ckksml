@@ -21,9 +21,11 @@ encrypted forward pass and the clear post-processing.
 import copy
 import functools
 import inspect
+import os
 import textwrap
 import time
 import warnings
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -35,7 +37,7 @@ from sklearn.utils.validation import check_is_fitted
 
 from .ckks.backend import DepthTracker, NumpyBackend, Tracked
 from .ckks.context import CKKSContext
-from .ckks.libraries import get_library
+from .ckks.libraries import PREFERENCE, available_backends, default_backend, get_library
 from .ckks.params import CKKSParams
 from .common.exceptions import NotCompiledError
 from .common.fhe_mode import FheMode
@@ -561,9 +563,37 @@ class BaseCKKSEstimator(BaseEstimator):
                           UserWarning, stacklevel=2)
         t0 = time.perf_counter()
         program = self._make_program(X)
-        self.fhe_circuit_ = self._build_circuit(program)
+        self.fhe_circuit_ = self._compile_circuit(program)
         self.compile_time_ = time.perf_counter() - t0
         return self
+
+    def _compile_circuit(self, program) -> CKKSCircuit:
+        """The circuit of the program on its CKKS library.
+
+        ``CKKSParams(backend=...)`` or ``CKKSML_BACKEND`` names the library. Otherwise the installed libraries are
+        tried in the order of ``PREFERENCE`` and the first one that can run the program is used: on a system with
+        SEAL and Lattigo, a model deeper than SEAL allows runs on Lattigo, and an OpenFHE package that does not load
+        on this system is passed over. When none can, the error gives the reason of each.
+        """
+        params = self._ckks_params()
+        if params.backend is not None or os.environ.get("CKKSML_BACKEND"):
+            return self._build_circuit(program, params)
+        installed = set(available_backends())
+        names = [name for name in PREFERENCE if name in installed] or [default_backend()]  # raises without any
+        errors: list[tuple[str, Exception]] = []
+        for name in names:
+            try:
+                return self._build_circuit(program, replace(params, backend=name))
+            except (ValueError, ImportError, OSError) as exc:   # too deep, a parameter it lacks, does not load
+                errors.append((name, exc))
+        if len(errors) == 1 or len({str(exc) for _, exc in errors}) == 1:
+            raise errors[0][1]
+        missing = [name for name in PREFERENCE if name not in installed]
+        raise ValueError(
+            "None of the installed CKKS libraries can run this model. "
+            + " ".join(f"{name}: {exc}" + ("" if str(exc).endswith(".") else ".") for name, exc in errors)
+            + (f" Not installed: {', '.join(missing)} (see https://github.com/ckksml/ckksml#platforms)." if missing
+               else "")) from errors[-1][1]
 
     def _build_circuit(self, program, params: CKKSParams | None = None) -> CKKSCircuit:
         """Exact depth by dry run, crypto context, then the rotation keys the program needs."""
@@ -605,10 +635,6 @@ class BaseCKKSEstimator(BaseEstimator):
         FHEPlan
             Prints as a table; ``plan.rows`` holds the values and ``plan["lattigo"]`` one backend.
         """
-        from dataclasses import replace
-
-        from .ckks.libraries import PREFERENCE, available_backends
-
         self._check_compiled()
         params, installed = self._ckks_params(), set(available_backends())
         used = self.fhe_circuit_.context.library.name
@@ -644,7 +670,7 @@ class BaseCKKSEstimator(BaseEstimator):
                 raise NotCompiledError(
                 f"{type(self).__name__} is not compiled: call compile(X_train) before an encrypted prediction "
                 f"(fhe='simulate' or 'execute'); fhe='disable' needs only fit.")
-            self.fhe_circuit_ = self._build_circuit(self.program_)   # after unpickling
+            self.fhe_circuit_ = self._compile_circuit(self.program_)   # after unpickling
 
     # ------------------------------------------------------------------ inference
     def _check_n_features(self, X):

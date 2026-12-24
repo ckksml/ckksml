@@ -4,8 +4,9 @@
 
 ### CKKS backends
 - A library layer (`ckksml/ckks/libraries`) separates the compiled program from the CKKS library that runs it.
-  `CKKSParams(backend=...)` or `CKKSML_BACKEND` chooses the library; otherwise the first installed one of
-  OpenFHE, Lattigo and SEAL is used. Deployment files record the backend.
+  `CKKSParams(backend=...)` or `CKKSML_BACKEND` chooses the library; otherwise `compile` uses the first installed
+  one of OpenFHE, Lattigo and SEAL that can run the model (a k-NN too deep for SEAL goes to Lattigo), and when none
+  can, the error gives the reason of each. Deployment files record the backend.
 - `backend="seal"`: Microsoft SEAL through seal-python (`pip install "ckksml[seal]"`), with wheels for Linux,
   macOS on Apple silicon and Windows. Rings up to 2^15, at most 24 levels.
 - `backend="lattigo"`: Tune Insight's Lattigo through a C bridge shipped as the `ckksml-lattigo` package
