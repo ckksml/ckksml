@@ -6,7 +6,11 @@ from conftest import FAST
 from torch import nn
 
 import ckksml.torch as ct
+from ckksml.ckks import default_backend
 from ckksml.torch import Poly2, Square
+
+# encrypted labels (sign comparisons after the network) need more levels than the SEAL backend allows
+too_deep_for_seal = pytest.mark.skipif(default_backend() == "seal", reason="deeper than the SEAL backend allows")
 
 
 def _agree(a, b):
@@ -44,7 +48,7 @@ def test_poly2_is_cheaper_than_relu(binary_data):
     assert d_poly == 5 and d_relu >= 13
 
 
-@pytest.mark.parametrize("output", ["proba", "label"])
+@pytest.mark.parametrize("output", ["proba", pytest.param("label", marks=too_deep_for_seal)])
 def test_classifier_encrypted_outputs(output, multiclass_data):
     Xtr, Xte, ytr, _ = multiclass_data
     m = ct.NeuralNetClassifier(module__activation_function=Poly2, fhe_output=output, **COMMON).fit(Xtr, ytr)
@@ -54,6 +58,7 @@ def test_classifier_encrypted_outputs(output, multiclass_data):
     assert _agree(m.predict(Xte[:15], fhe="execute"), sim[:15]) == 1.0
 
 
+@too_deep_for_seal
 def test_binary_label_and_proba(binary_data):
     Xtr, Xte, ytr, _ = binary_data
     for output in ("proba", "label"):

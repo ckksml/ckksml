@@ -125,7 +125,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[seal,torch,test]"
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[seal,xgboost,torch,test]"
           pip freeze
       - name: Tests
         shell: bash

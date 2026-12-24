@@ -111,7 +111,11 @@ def test_openmp_default_is_restored_for_other_libraries():
     import ctypes
 
     from ckksml._threads import _available_cpus, current_threads
+    from ckksml.ckks import available_backends, get_library
 
+    if "openfhe" not in available_backends():
+        pytest.skip("OpenFHE is not installed")
+    get_library("openfhe")                          # the thread policy applies while OpenFHE loads
     assert "OMP_NUM_THREADS" not in os.environ      # set only while OpenFHE loads
     assert current_threads() == int(os.environ.get("CKKSML_NUM_THREADS", "1"))
     gomp = ctypes.CDLL("libgomp.so.1")
