@@ -162,3 +162,14 @@ def test_seal_scales_stay_close_to_the_target():
     lib = get_library("seal")
     assert lib.ring_dim(CKKSParams(backend="seal"), 18, 40) == 1 << 15
     assert lib.ring_dim(CKKSParams(backend="seal"), 40, 40) is None          # beyond SEAL's largest secure ring
+    # the depth cap also holds without security, where evaluation keys would otherwise exhaust the memory
+    assert lib.ring_dim(CKKSParams.insecure_test(ring_dim=1 << 15, backend="seal"), 56, 40) is None
+
+
+@pytest.mark.skipif(not HAS_SEAL, reason="seal-python is not installed")
+def test_seal_says_when_a_model_is_too_deep(iris_data):
+    Xtr, _, ytr, _ = iris_data
+    params = dict(CKKSParams.insecure_test(ring_dim=1 << 15).to_dict(), backend="seal")
+    m = cs.KNeighborsClassifier(n_neighbors=3, ckks_params=params).fit(Xtr, ytr)
+    with pytest.raises(ValueError, match="openfhe"):
+        m.compile(Xtr)

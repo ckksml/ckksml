@@ -44,7 +44,8 @@ def select_scale(params: CKKSParams, depth: int, max_abs_value: float = 1.0,
         ring = lib.ring_dim(params, depth, scale)
         if ring is None:
             raise ValueError(f"No secure {lib.name} ring for depth={depth} with scaling_mod_size={scale} at "
-                             f"security {params.security_level}; reduce the depth or the scale")
+                             f"security {params.security_level}; reduce the depth or the scale"
+                             + ("; the openfhe backend has larger rings" if lib.name != "openfhe" else ""))
         return {"scale": scale, "ring_dim": ring}
     scales = sorted({int(s) for s in params.scale_candidates if s < params.first_mod_size and s <= max_scale})
     # The ring dimension never decreases when the scale grows (the modulus grows with it). The smallest

@@ -34,6 +34,10 @@ from .base import CKKSLibrary, LibraryContext
 SECURITY = {"128_classic": "tc128", "192_classic": "tc192", "256_classic": "tc256", "none": "none"}
 RING_DIMS = (2048, 4096, 8192, 16384, 32768)
 SPECIAL_PRIME_BITS = 60
+# SEAL switches keys with one special prime, so an evaluation key holds L x (L + 1) polynomials for L data primes:
+# at N = 2^15 a rotation key takes about 1.7 GB with 57 primes, against 0.2 GB with 21. The secure 2^15 ring allows
+# about 20 levels of 40 bits; this cap applies the same limit to the insecure test parameters (security "none").
+MAX_DEPTH = 24
 _MAGIC = b"CKKSML-SEAL1\n"
 
 _seal = None
@@ -172,6 +176,8 @@ class SEALLibrary(CKKSLibrary):
         return tuple(n for n in RING_DIMS if n >= least)
 
     def ring_dim(self, params: CKKSParams, depth: int, scale: int) -> int | None:
+        if depth > MAX_DEPTH:
+            return None
         seal = _module()
         sec = getattr(seal.sec_level_type, SECURITY[params.security_level])
         for n in self._candidates(params):

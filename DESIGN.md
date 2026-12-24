@@ -115,7 +115,9 @@ SEAL provides the CKKS primitives and leaves the rest to the application. `seal.
   last place, because SEAL refuses exactly-zero ciphertexts.
 
 SEAL supports the classical security levels only, rings up to 2^15 (about 20 levels of 40 bits), one thread and
-no bootstrapping; a model that needs more fails at `compile` with a message that suggests OpenFHE.
+no bootstrapping. Its key switching uses one special prime, so an evaluation key holds L x (L + 1) polynomials
+for L primes; ckksml caps the depth at 24 levels with SEAL even for insecure test parameters, where a deep model
+would otherwise need gigabytes per rotation key; a model that needs more fails at `compile` with a message that suggests OpenFHE.
 
 The Chebyshev coefficients are computed by ckksml with the formula OpenFHE uses (they agree to 1e-15), and the
 sign polynomials are designed against a fixed copy of OpenFHE's depth table, so a model compiles to the same
