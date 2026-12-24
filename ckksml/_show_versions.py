@@ -57,7 +57,9 @@ def _default_backend() -> str:
 
     try:
         return default_backend()
-    except (ImportError, ValueError) as exc:
+    except ImportError:
+        return "none: models compile for fhe='simulate' only (https://github.com/ckksml/ckksml#platforms)"
+    except ValueError as exc:                            # CKKSML_BACKEND names no backend
         return f"none ({exc})"
 
 

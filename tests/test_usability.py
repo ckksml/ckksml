@@ -252,6 +252,18 @@ def test_show_versions_reports_the_system_and_the_backends(capsys):
     assert "default:" in out
 
 
+def test_show_versions_without_a_ckks_library(capsys, monkeypatch):
+    import ckksml.ckks.libraries as libraries
+
+    monkeypatch.delenv("CKKSML_BACKEND", raising=False)
+    monkeypatch.setattr(libraries, "_installed", lambda name: False)
+    ckksml.show_versions()
+    out = capsys.readouterr().out
+    assert "default: none: models compile for fhe='simulate' only" in out
+    for name in libraries.PREFERENCE:
+        assert f"{name}: not installed" in out
+
+
 def test_python_m_ckksml_prints_the_report():
     import subprocess
     import sys
