@@ -138,14 +138,12 @@ def _need(ct) -> int:
 
 def _cache_file(technique: str) -> str:
     import os
-    from importlib.metadata import version
 
-    try:
-        v = version("openfhe")
-    except Exception:  # noqa: BLE001
-        v = "unknown"
+    from .._openfhe import DISTRIBUTION
+
+    v = getattr(o, "__version__", "unknown")
     base = os.environ.get("CKKSML_CACHE", os.path.join(os.path.expanduser("~"), ".cache", "ckksml"))
-    return os.path.join(base, f"depth_table_openfhe-{v}_{technique}.json")
+    return os.path.join(base, f"depth_table_{DISTRIBUTION}-{v}_{technique}.json")
 
 
 @cache
