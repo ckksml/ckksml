@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from conftest import FAST
+from conftest import FAST, SEAL_DEFAULT, too_deep_for_seal
 
 import ckksml.sklearn as cs
 import ckksml.xgboost as cx
@@ -41,6 +41,8 @@ def test_extraction_reproduces_model(cls, kw, binary_data):
 ])
 @pytest.mark.parametrize("output", ["per_tree", "score", "proba", "label"])
 def test_tree_classifiers_bits(cls, kw, output, binary_data):
+    if SEAL_DEFAULT and output == "label" and cls is not cs.DecisionTreeClassifier:
+        pytest.skip("deeper than the SEAL backend allows")
     Xtr, Xte, ytr, _ = binary_data
     m = cls(ckks_params=FAST, n_bits=5, fhe_output=output, **kw).fit(Xtr, ytr)
     m.compile(Xtr)
@@ -77,6 +79,7 @@ def test_tree_regressors_bits(cls, kw, output, regression_data):
     np.testing.assert_allclose(exe, sim[:N_EXEC], rtol=1e-3, atol=1e-2 * np.abs(ytr).max())
 
 
+@too_deep_for_seal
 def test_multiclass_trees(multiclass_data):
     Xtr, Xte, ytr, _ = multiclass_data
     for cls, kw in [(cs.RandomForestClassifier, {"n_estimators": 3, "random_state": 0}),
@@ -89,6 +92,7 @@ def test_multiclass_trees(multiclass_data):
             assert _agree(m.predict(Xte[:8], fhe="execute"), sim[:8]) == 1.0
 
 
+@too_deep_for_seal
 def test_float_mode_sign(binary_data):
     """n_bits=None: float thresholds with the composite-sign comparison."""
     Xtr, Xte, ytr, _ = binary_data

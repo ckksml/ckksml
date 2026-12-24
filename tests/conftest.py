@@ -11,8 +11,14 @@ from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 
 from ckksml import CKKSParams
+from ckksml.ckks import default_backend
 
 FAST = CKKSParams.insecure_test(ring_dim=1 << 12).to_dict()
+
+# Programs that end in encrypted comparisons (labels after a network or an ensemble) need 25 to 31 levels, more
+# than the SEAL backend allows; with SEAL as the default backend they fail at compile, with a message that says so.
+SEAL_DEFAULT = default_backend() == "seal"
+too_deep_for_seal = pytest.mark.skipif(SEAL_DEFAULT, reason="deeper than the SEAL backend allows")
 
 
 #: base model parameter of ClassifierChain / RegressorChain

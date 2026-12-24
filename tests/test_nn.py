@@ -2,15 +2,11 @@
 
 import numpy as np
 import pytest
-from conftest import FAST
+from conftest import FAST, too_deep_for_seal
 from torch import nn
 
 import ckksml.torch as ct
-from ckksml.ckks import default_backend
 from ckksml.torch import Poly2, Square
-
-# encrypted labels (sign comparisons after the network) need more levels than the SEAL backend allows
-too_deep_for_seal = pytest.mark.skipif(default_backend() == "seal", reason="deeper than the SEAL backend allows")
 
 
 def _agree(a, b):
