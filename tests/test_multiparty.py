@@ -100,8 +100,9 @@ def test_the_protocol_checks_its_messages(binary_data, tmp_path):
 
 def test_only_libraries_with_multiparty_keys_compile_for_several_owners(binary_data):
     Xtr, _, ytr, _ = binary_data
-    with pytest.raises(ValueError, match="needs the lattigo backend"):
-        LogisticRegression(ckks_params=CKKSParams(backend="seal", multiparty=True)).fit(Xtr, ytr).compile(Xtr)
+    if "seal" in available_backends():
+        with pytest.raises(ValueError, match="needs the lattigo backend"):
+            LogisticRegression(ckks_params=CKKSParams(backend="seal", multiparty=True)).fit(Xtr, ytr).compile(Xtr)
     with pytest.raises(ValueError, match="cannot bootstrap"):
         CKKSParams(multiparty=True, bootstrapping=True)
     model = LogisticRegression(ckks_params=PARAMS).fit(Xtr, ytr).compile(Xtr)
