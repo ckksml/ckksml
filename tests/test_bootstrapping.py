@@ -119,7 +119,7 @@ def test_each_bootstrap_has_its_own_bound(binary_data):
 
     Xtr, _, ytr, _ = binary_data
     m = MLPClassifier(hidden_layer_sizes=(8,) * 6, max_iter=300, random_state=0,
-                      ckks_params=CKKSParams(backend="lattigo", bootstrapping=True)).fit(Xtr, ytr)
+                      ckks_params=CKKSParams(backend="simulation", bootstrapping=True)).fit(Xtr, ytr)
     m.compile(Xtr)
     b = m.fhe_circuit_.describe()["bootstrapping"]
     sites = b["log2_site_bounds"]
