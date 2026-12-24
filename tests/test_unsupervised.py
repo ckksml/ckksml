@@ -5,7 +5,7 @@ within their approximation error. Encrypted execution is checked on one model pe
 
 import numpy as np
 import pytest
-from conftest import FAST
+from conftest import FAST, too_deep_for_seal
 from sklearn import decomposition
 from sklearn import feature_selection as fs
 from sklearn import preprocessing as pre
@@ -67,6 +67,7 @@ def test_transformers_approx(cls, kw, tol, multiclass_data):
     assert np.abs(sim - ref).max() <= tol * max(1.0, np.abs(ref).max())
 
 
+@too_deep_for_seal
 def test_steps_and_rbm():
     rng = np.random.default_rng(0)
     X = rng.uniform(0, 1, size=(200, 4))
@@ -187,6 +188,7 @@ def test_isolation_forest(iris_data):
     assert np.array_equal(m.predict(Xte[:6], fhe="execute"), m.sklearn_model_.predict(Xq[:6]))
 
 
+@too_deep_for_seal
 def test_kernel_density(iris_data):
     Xtr, Xte, _, _ = iris_data
     m = compiled(cs.KernelDensity(bandwidth=1.0, ckks_params=FAST).fit(Xtr), Xtr, Xte)

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
-from conftest import FAST
+from conftest import FAST, SEAL_DEFAULT
 from torch import nn
 
 from ckksml.deployment import FHEModelClient, FHEModelDev, FHEModelServer
@@ -259,6 +259,8 @@ def test_binary_sigmoid_output(binary_data):
 
 @pytest.mark.parametrize("output", ["proba", "label"])
 def test_encrypted_heads(output, multiclass_data):
+    if output == "label" and SEAL_DEFAULT:
+        pytest.skip("deeper than the SEAL backend allows")
     Xtr, Xte, ytr, _ = multiclass_data
     torch.manual_seed(9)
     net = _train(nn.Sequential(nn.Linear(13, 6), Poly2(), nn.Linear(6, 3)), Xtr, ytr, epochs=25)

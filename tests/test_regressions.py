@@ -6,7 +6,7 @@ import zipfile
 
 import numpy as np
 import pytest
-from conftest import CHAIN_BASE, FAST
+from conftest import CHAIN_BASE, FAST, too_deep_for_seal
 from sklearn import linear_model as lm
 from sklearn import preprocessing as pre
 from sklearn.impute import KNNImputer, SimpleImputer
@@ -26,6 +26,7 @@ def fc(cls, kw, X, y=None):
 
 
 # ------------------------------------------------------------------------------------ neighbours
+@too_deep_for_seal
 def test_knn_sign_argument_stays_in_range():
     """Small, well-separated training sets give a large eps: the tie offset keeps the comparison argument
     inside [-1, 1], so the votes stay finite and the labels match scikit-learn."""
@@ -36,6 +37,7 @@ def test_knn_sign_argument_stays_in_range():
     assert np.all(np.isfinite(m.predict_proba(X, fhe="simulate")))
 
 
+@too_deep_for_seal
 def test_knn_vote_ties_go_to_smallest_class():
     X = np.array([[0.0], [1.0], [3.0], [4.0]])
     y = np.array([1, 1, 0, 0])

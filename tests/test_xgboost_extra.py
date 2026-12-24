@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 import xgboost
-from conftest import FAST
+from conftest import FAST, SEAL_DEFAULT, too_deep_for_seal
 from sklearn.base import clone
 
 import ckksml.xgboost as cx
@@ -87,6 +87,8 @@ def test_rf_classifier_binary(output, binary_data):
 
 @pytest.mark.parametrize("output", ["per_tree", "score", "proba", "label"])
 def test_rf_classifier_multiclass(output, multiclass_data):
+    if output == "label" and SEAL_DEFAULT:
+        pytest.skip("deeper than the SEAL backend allows")
     Xtr, Xte, ytr, _ = multiclass_data
     m = cx.XGBRFClassifier(ckks_params=FAST, n_bits=4, fhe_output=output, n_estimators=3, max_depth=2).fit(Xtr, ytr)
     m.compile(Xtr)
@@ -141,6 +143,7 @@ def test_ranker_api(regression_data):
             r.compile(Xtr)
 
 
+@too_deep_for_seal
 def test_rf_api(binary_data):
     Xtr, Xte, ytr, _ = binary_data
     p = cx.XGBRFClassifier().get_params()

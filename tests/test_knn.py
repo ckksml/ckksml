@@ -2,9 +2,12 @@
 
 import numpy as np
 import pytest
+from conftest import too_deep_for_seal
 
 import ckksml.sklearn as cs
 from ckksml import CKKSParams
+
+pytestmark = too_deep_for_seal
 
 # KNN is the deepest program: needs a larger (still insecure, for speed) test ring
 PARAMS = CKKSParams.insecure_test(ring_dim=1 << 15).to_dict()

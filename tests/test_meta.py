@@ -4,7 +4,7 @@ client/server round trip check the wrapped program."""
 
 import numpy as np
 import pytest
-from conftest import CHAIN_BASE, FAST, diabetes_split
+from conftest import CHAIN_BASE, FAST, diabetes_split, too_deep_for_seal
 from sklearn import linear_model as lm
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.preprocessing import StandardScaler
@@ -176,6 +176,7 @@ def test_output_code(multiclass_data):
     assert np.array_equal(m.predict(Xte, fhe="simulate"), m.sklearn_model_.predict(Xte))
 
 
+@too_deep_for_seal
 def test_multioutput_classifier_and_chain(binary_data, tmp_path):
     from ckksml.deployment import FHEModelClient, FHEModelDev, FHEModelServer
 

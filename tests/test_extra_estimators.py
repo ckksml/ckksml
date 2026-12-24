@@ -12,7 +12,7 @@ One encrypted execution per program family checks that execution equals simulati
 
 import numpy as np
 import pytest
-from conftest import FAST, diabetes_split
+from conftest import FAST, diabetes_split, too_deep_for_seal
 from sklearn.datasets import make_classification
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
@@ -186,6 +186,7 @@ def test_kernel_regressors(cls, kw, data):
                                rtol=1e-7 if exact else 0, atol=1e-6 if exact else 2e-3)
 
 
+@too_deep_for_seal
 def test_kernel_label(data):
     m, Xte = _fit_compile(cs.SVC, {"kernel": "rbf", "fhe_output": "label"}, data["small"])
     assert (m.predict(Xte, fhe="simulate") == m.sklearn_model_.predict(Xte)).mean() >= 0.97
@@ -367,6 +368,7 @@ def test_gaussian_process_mean(kernel, data):
         np.testing.assert_allclose(exe, m.predict(Xte[:8], fhe="simulate"), rtol=1e-3, atol=1e-3 * np.abs(ref).max())
 
 
+@too_deep_for_seal
 def test_kneighbors_regressor(data):
     Xtr, Xte, ytr, yte = data["reg"]
     Xtr, ytr = Xtr[:40], ytr[:40]
@@ -394,6 +396,7 @@ def _fit_compile_xy(cls, kw, Xtr, Xte, ytr, calib=None):
     return m
 
 
+@too_deep_for_seal
 def test_radius_neighbors_classifier(iris_data):
     Xtr, Xte, ytr, _ = iris_data
     m = _fit_compile_xy(cs.RadiusNeighborsClassifier, {"radius": 1.5, "outlier_label": "most_frequent"}, Xtr, Xte, ytr)
@@ -404,6 +407,7 @@ def test_radius_neighbors_classifier(iris_data):
     assert np.array_equal(m.predict(Xte[:6], fhe="execute"), sim[:6])
 
 
+@too_deep_for_seal
 def test_radius_neighbors_regressor():
     Xtr, Xte, ytr, _ = diabetes_split()
     Xtr, ytr, Xte = Xtr[:60], ytr[:60], Xte[:30]

@@ -258,3 +258,21 @@ def test_lattigo_frees_its_objects(binary_data):
     del m
     gc.collect()
     assert lib.ckl_count() == before
+
+
+def test_plaintext_cache_is_bounded_in_bytes():
+    from ckksml.ckks.libraries._cache import PlaintextCache
+
+    cache = PlaintextCache(max_bytes=100)
+    a, b, c = np.zeros(1), np.zeros(1), np.zeros(1)
+    cache.put(("a",), "pa", 40, a)
+    cache.put(("b",), "pb", 40, b)
+    assert cache.get(("a",), a) == "pa"                                 # a is now the most recently used
+    cache.put(("c",), "pc", 40, c)                                      # evicts b, the least recently used
+    assert cache.get(("b",), b) is None and cache.get(("a",), a) == "pa" and cache.get(("c",), c) == "pc"
+    assert cache.nbytes == 80 and len(cache) == 2
+    assert cache.get(("a",), np.zeros(1)) is None                       # same key, another array: no hit
+    cache.put(("big",), "pbig", 200)                                    # larger than the bound: not kept
+    assert cache.get(("big",)) is None and cache.nbytes == 80
+    cache.put(("a",), "pa2", 10, a)                                     # replacing an entry updates the size
+    assert cache.nbytes == 50 and cache.get(("a",), a) == "pa2"
