@@ -27,6 +27,14 @@
 - The test suite runs on every backend: tests of models deeper than SEAL allows are skipped on SEAL.
 - `model.fhe_plan()` tells, for a compiled model and before any key exists, what each installed backend needs
   (depth, ring, slots, rotation keys, memory of the evaluation keys) or why it cannot run the model.
+- Bootstrapping on the Lattigo backend (`CKKSParams(bootstrapping=...)`). A model deeper than every ring allows,
+  such as a network with eight hidden layers (depth 88), now compiles: the depth analysis places a bootstrap
+  before each operation that would consume more levels than its operand has left, and the encrypted run
+  bootstraps the same values. It uses Lattigo's default circuit on N = 2^16 at 128-bit security (13 levels between
+  bootstraps, about 24 bits of precision); the values are divided by a power of two that bounds them before each
+  bootstrap and multiplied back after, at no level. `None` (default) bootstraps only a model no ring can hold,
+  `True` always, `False` never. The bootstrapping keys travel with the evaluation keys of a deployment; the bound
+  of the model's values stays in the server's files.
 - Lattigo: keys above 2 GiB are serialized whole (the copy out of the bridge used a 32-bit size), straight into
   the output buffer, and `key_sizes()` no longer serializes them. The rotation keys of a k-NN (8.5 GB) are saved
   in 9 s.

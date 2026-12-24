@@ -44,7 +44,8 @@ class CKKSParams:
         num_large_digits: dnum for HYBRID key switching (``None`` = OpenFHE default). Smaller
             dnum = smaller keys/faster key switching but a larger auxiliary modulus P. OpenFHE only.
         secret_key_dist: secret key distribution (SEAL: UNIFORM_TERNARY only).
-        multiplicative_depth: ``None`` = exact depth measured by a dry run of the program.
+        multiplicative_depth: ``None`` = exact depth measured by a dry run of the program. With bootstrapping:
+            the levels of a fresh or bootstrapped ciphertext (``None`` = as many as the security level allows).
         depth_margin: extra levels on top of the measured depth (safety margin, default 0).
         batch_size: number of slots used (``None`` = N/2, all slots).
         n_threads: OpenMP threads for OpenFHE. ``None`` = OpenFHE's default in ckksml, 1 thread, set
@@ -58,6 +59,11 @@ class CKKSParams:
             the model (a model too deep for SEAL runs on Lattigo or OpenFHE when one of them is installed); with no
             library installed, the model compiles for ``fhe="simulate"`` only. ``"simulation"`` asks for that
             mode on any system.
+        bootstrapping: refresh ciphertexts during the computation, so that models deeper than any ring allows
+            (a network with many layers) can run; lattigo backend, 128-bit classic security. ``None`` (default):
+            only for a model that no ring can hold; ``True``: always (to compare, or to test); ``False``: never.
+            Each bootstrap takes seconds and its keys gigabytes, so a model that fits a ring runs much faster
+            without.
     """
 
     security_level: str = "128_classic"
@@ -75,8 +81,11 @@ class CKKSParams:
     n_threads: int | None = None
     extra: dict[str, Any] = field(default_factory=dict)
     backend: str | None = None
+    bootstrapping: bool | None = None
 
     def __post_init__(self):
+        if self.bootstrapping not in (None, True, False):
+            raise ValueError(f"bootstrapping must be None, True or False, got {self.bootstrapping!r}")
         if self.backend is not None and self.backend not in BACKEND_NAMES:
             raise ValueError(f"backend must be None or one of {list(BACKEND_NAMES)}, got {self.backend!r}")
         if self.security_level not in SECURITY_LEVELS:

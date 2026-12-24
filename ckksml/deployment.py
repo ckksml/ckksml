@@ -40,7 +40,9 @@ from pathlib import Path
 import numpy as np
 
 from .base import strip_caches
+from .ckks.context import refreshing
 from .ckks.libraries import get_library
+from .ckks.params import CKKSParams
 from .common.utils import to_numpy_2d
 
 MAGIC = b"CKKSML1\n"
@@ -137,8 +139,12 @@ class FHEModelDev:
         with zipfile.ZipFile(self.path_dir / "client.zip", "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("crypto_context.bin", cc_bytes)
             z.writestr("client.pkl", pickle.dumps({"program": view, "classes": classes}))
-            client_meta = dict(meta, params={k: v for k, v in meta["params"].items()
-                                             if k not in ("max_abs_value_bound", "op_counts_per_group")})
+            client_params = {k: v for k, v in meta["params"].items()
+                             if k not in ("max_abs_value_bound", "op_counts_per_group")}
+            if "bootstrapping" in client_params:       # the bound of the model's values stays on the server
+                client_params["bootstrapping"] = {k: v for k, v in client_params["bootstrapping"].items()
+                                                  if k != "log2_value_bound"}
+            client_meta = dict(meta, params=client_params)
             z.writestr("meta.json", json.dumps(client_meta, default=str))
         return self.path_dir
 
@@ -183,6 +189,7 @@ class FHEModelClient:
         self.keys = (self.lib.public_key, self.lib.secret_key)
         blobs = self.lib.save_evaluation_keys()
         self._eval_keys = _pack({"kind": "evaluation_keys", "rotations": bool(self.meta["rotations"]),
+                                 "bootstrapping": "bootstrapping" in self.meta.get("params", {}),
                                  "backend": self.backend}, blobs)
         if self.key_dir is not None:
             self.key_dir.mkdir(parents=True, exist_ok=True)
@@ -258,6 +265,10 @@ class FHEModelServer:
         """The OpenFHE crypto context (OpenFHE backend only)."""
         return self.lib.cc
 
+    def _params(self) -> CKKSParams:
+        """The parameters the depth analysis of the program depends on (for the bootstrapping evaluator)."""
+        return CKKSParams(scaling_technique=self.meta.get("params", {}).get("scaling_technique", "FLEXIBLEAUTO"))
+
     def load_evaluation_keys(self, serialized_evaluation_keys: bytes):
         """Load a client's evaluation keys; ``run`` calls it and skips keys already loaded."""
         if self._loaded_keys == serialized_evaluation_keys:
@@ -268,7 +279,10 @@ class FHEModelServer:
         _check_backend(header, self.backend, "evaluation keys")
         if not blobs or (header.get("rotations") and len(blobs) < 2):
             raise ValueError("Malformed evaluation-key payload")
-        self.lib.load_evaluation_keys(blobs if header.get("rotations") else blobs[:1])
+        bootstrapping = bool(self.meta.get("params", {}).get("bootstrapping"))
+        if bootstrapping and not header.get("bootstrapping"):
+            raise ValueError("This model bootstraps: the evaluation keys must include the bootstrapping keys")
+        self.lib.load_evaluation_keys(blobs if header.get("rotations") or bootstrapping else blobs[:1])
         self._loaded_keys = serialized_evaluation_keys
 
     def run(self, serialized_encrypted_data: bytes, serialized_evaluation_keys: bytes) -> bytes:
@@ -284,7 +298,8 @@ class FHEModelServer:
             raise ValueError("Malformed encrypted-input payload")
         n = int(header["n"])
         layout = self.program.layout(self.slots, n_samples=n)
-        backend = self.lib.evaluator()
+        backend = refreshing(self.lib.evaluator(), get_library(self.backend), self._params(),
+                             self.meta.get("params", {}).get("bootstrapping"))
         out_blobs: list[bytes] = []
         out_sizes = []
         k = 0

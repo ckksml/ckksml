@@ -65,6 +65,24 @@ def select_scale(params: CKKSParams, depth: int, max_abs_value: float = 1.0,
     raise AssertionError("unreachable: the smallest scale fits n_min")
 
 
+def bootstrap_log_bound(max_abs_value: float) -> int:
+    """log2 of the power of two the values are divided by before a bootstrap (the circuit works on [-1, 1]),
+    with a factor 2 of margin for approximation overshoot."""
+    return int(np.ceil(np.log2(max(float(max_abs_value), 1.0)))) + 1
+
+
+def refreshing(evaluator, library: CKKSLibrary, params: CKKSParams, bootstrap: dict | None):
+    """``evaluator``, wrapped so that it bootstraps when ``bootstrap`` (``CKKSContext.bootstrap``) is set."""
+    if not bootstrap:
+        return evaluator
+    from .backend import DepthTracker, Refresher
+
+    table = library.depth_table(params)
+    needs = DepthTracker(slots=evaluator.slots, technique=params.scaling_technique, table=table,
+                         generic=table is None)
+    return Refresher(evaluator, bootstrap["levels_between_bootstraps"], needs, bootstrap["log2_value_bound"])
+
+
 class CKKSContext:
     """The CKKS context of one compiled model.
 
@@ -72,22 +90,34 @@ class CKKSContext:
     (relinearization key and the rotation keys listed in ``rotations``).
     """
 
-    def __init__(self, params: CKKSParams, depth: int, rotations: Iterable[int] = (), max_abs_value: float = 1.0):
+    def __init__(self, params: CKKSParams, depth: int, rotations: Iterable[int] = (), max_abs_value: float = 1.0,
+                 bootstrap: dict | None = None):
         self.params = params
         self.library = get_library(params.backend)
         self.library.check_params(params)
         self.max_abs_value = float(max_abs_value)
         self.offset = self.library.depth_offset(params)
-        self.depth = max(1, int(depth) + self.offset + int(params.depth_margin))
-        if params.multiplicative_depth is not None:
-            if params.multiplicative_depth < self.depth:
-                raise ValueError(f"multiplicative_depth={params.multiplicative_depth} is below the program's "
-                                 f"required depth {self.depth}")
-            self.depth = int(params.multiplicative_depth)
-        choice = select_scale(params, self.depth, self.max_abs_value, self.library)
-        self.scale_bits = choice["scale"]
+        self.bootstrap = None
+        if bootstrap is not None:
+            # a context that bootstraps: the layout of the library's circuit (see Refresher in ckks/backend.py)
+            self.depth, self.scale_bits = int(bootstrap["depth"]), int(bootstrap["scale_bits"])
+            if self.scale_bits > params.first_mod_size - headroom_bits(self.max_abs_value):
+                raise ValueError(f"Values up to {self.max_abs_value:.3g} do not fit the {self.scale_bits}-bit scale "
+                                 "of the bootstrapping parameters; standardize the inputs or targets")
+            self.bootstrap = {"layout": dict(bootstrap), "levels_between_bootstraps": self.depth - 1,
+                              "log2_value_bound": bootstrap_log_bound(self.max_abs_value),
+                              "bootstraps_per_group": int(bootstrap.get("bootstraps_per_group", 0))}
+        else:
+            self.depth = max(1, int(depth) + self.offset + int(params.depth_margin))
+            if params.multiplicative_depth is not None:
+                if params.multiplicative_depth < self.depth:
+                    raise ValueError(f"multiplicative_depth={params.multiplicative_depth} is below the program's "
+                                     f"required depth {self.depth}")
+                self.depth = int(params.multiplicative_depth)
+            self.scale_bits = select_scale(params, self.depth, self.max_abs_value, self.library)["scale"]
         t0 = time.perf_counter()
-        self.lib = self.library.new_context(params, self.depth, self.scale_bits)
+        self.lib = (self.library.new_context(params, self.depth, self.scale_bits, bootstrap=bootstrap)
+                    if bootstrap is not None else self.library.new_context(params, self.depth, self.scale_bits))
         self.context_time = time.perf_counter() - t0
         self.ring_dim = int(self.lib.ring_dim)
         self.slots = int(self.lib.slots)
@@ -116,8 +146,9 @@ class CKKSContext:
             self.library.set_threads(self.params.n_threads)
 
     def evaluator(self):
-        """The evaluator that runs a program on this context's ciphertexts."""
-        return self.lib.evaluator()
+        """The evaluator that runs a program on this context's ciphertexts (bootstrapping when the context
+        does)."""
+        return refreshing(self.lib.evaluator(), self.library, self.params, self.bootstrap)
 
     # ------------------------------------------------------------------ keys
     def keygen(self, force: bool = False):
@@ -159,6 +190,8 @@ class CKKSContext:
             "n_rotation_keys": len(self.rotations),
             "n_threads": self.n_threads,
             "max_abs_value_bound": self.max_abs_value,
+            **({"bootstrapping": {k: v for k, v in self.bootstrap.items() if k != "layout"}} if self.bootstrap
+               else {}),
         }
 
     def key_sizes(self) -> dict[str, int]:

@@ -29,6 +29,10 @@ import (
 	"sync/atomic"
 	"unsafe"
 
+	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
+	"github.com/tuneinsight/lattigo/v6/circuits/ckks/dft"
+	"github.com/tuneinsight/lattigo/v6/circuits/ckks/mod1"
+	"github.com/tuneinsight/lattigo/v6/circuits/ckks/polynomial"
 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
 )
@@ -43,6 +47,13 @@ type context struct {
 	pk        *rlwe.PublicKey
 	evk       *rlwe.MemEvaluationKeySet
 	decryptor *rlwe.Decryptor
+
+	// bootstrapping (ckl_boot_setup): its parameters, its evaluation keys, an evaluator made at the first
+	// bootstrap (its precomputed DFT matrices are large and shared) and the copies that run at the same time
+	btp     *bootstrapping.Parameters
+	btpEvk  *bootstrapping.EvaluationKeys
+	btpBase *bootstrapping.Evaluator
+	boots   chan *bootstrapping.Evaluator
 }
 
 // Ciphertexts become garbage as soon as Python releases them, and Go's default collector lets the heap grow to
@@ -242,16 +253,24 @@ func ckl_keygen(h C.uint64_t, steps *C.longlong, ns C.int) (rc C.int) {
 	ctx.setKeys(rlwe.NewMemEvaluationKeySet(rlk, gks...))
 	ctx.setPublicKey(ctx.pk)
 	ctx.decryptor = ckks.NewDecryptor(ctx.params, ctx.sk)
+	if ctx.btp != nil {
+		btpEvk, _, err := ctx.btp.GenEvaluationKeys(ctx.sk)
+		if err != nil {
+			return fail(err)
+		}
+		ctx.setBootstrapKeys(btpEvk)
+	}
 	return 0
 }
 
 // Key kinds of ckl_key_save and ckl_key_load. The evaluation keys travel as two blobs, the relinearization key and
 // the rotation keys, as with the other backends of ckksml.
 const (
-	keySecret   = 0
-	keyPublic   = 1
-	keyRelin    = 2
-	keyRotation = 3
+	keySecret    = 0
+	keyPublic    = 1
+	keyRelin     = 2
+	keyRotation  = 3
+	keyBootstrap = 4
 )
 
 // serializable is what Lattigo's keys and ciphertexts implement.
@@ -319,6 +338,14 @@ func keyObject(ctx *context, which C.int) (serializable, error) {
 			return nil, nil
 		}
 		return &rlwe.MemEvaluationKeySet{GaloisKeys: evk.GaloisKeys}, nil
+	case keyBootstrap:
+		ctx.mu.Lock()
+		btpEvk := ctx.btpEvk
+		ctx.mu.Unlock()
+		if btpEvk == nil {
+			return nil, nil
+		}
+		return btpEvk, nil
 	}
 	return nil, fmt.Errorf("unknown key kind %d", int(which))
 }
@@ -396,10 +423,142 @@ func ckl_key_load(h C.uint64_t, which C.int, buf *C.uchar, n C.size_t) (rc C.int
 			evk.GaloisKeys = part.GaloisKeys
 		}
 		ctx.setKeys(evk)
+	case keyBootstrap:
+		if ctx.btp == nil {
+			return fail(errors.New("bootstrapping keys given to a context without bootstrapping"))
+		}
+		btpEvk := new(bootstrapping.EvaluationKeys)
+		if err = btpEvk.UnmarshalBinary(data); err != nil {
+			return fail(err)
+		}
+		ctx.setBootstrapKeys(btpEvk)
 	default:
 		return fail(fmt.Errorf("unknown key kind %d", int(which)))
 	}
 	return 0
+}
+
+// ------------------------------------------------------------------------------------------------- bootstrapping
+
+// ckl_boot_setup adds bootstrapping to a context, before its keys: the context's parameters become the residual parameters of
+// Lattigo's bootstrapping, whose circuit takes its own primes above them (Lattigo's default circuit, 2^-138 failure
+// probability with its sparse-secret encapsulation). It gives the bits of the modulus of the bootstrapping
+// parameters (Q and P), which the caller checks against its security table, and the multiplicative depth of the
+// circuit. Below 2^16 (rings without security, for tests) the message ratio is raised as in Lattigo's examples.
+//
+//export ckl_boot_setup
+func ckl_boot_setup(h C.uint64_t, logScale C.int, logQP *C.double, depth *C.int) (rc C.int) {
+	defer guard(&rc)
+	ctx, err := get[*context](h)
+	if err != nil {
+		return fail(err)
+	}
+	// the circuit returns its result at the default scale of the residual parameters, which must be the scale of
+	// the top level of the caller's chain (2^logScale)
+	residual := ctx.params.ParametersLiteral()
+	residual.LogDefaultScale = int(logScale)
+	params, err := ckks.NewParametersFromLiteral(residual)
+	if err != nil {
+		return fail(err)
+	}
+	logN := params.LogN()
+	lit := bootstrapping.ParametersLiteral{LogN: &logN, Xs: params.Xs()}
+	btp, err := bootstrapping.NewParametersFromLiteral(params, lit)
+	if err != nil {
+		return fail(err)
+	}
+	if logN < 16 {
+		btp.Mod1ParametersLiteral.LogMessageRatio += 16 - logN
+	}
+	ctx.mu.Lock()
+	ctx.params, ctx.encoder, ctx.btp = params, ckks.NewEncoder(params), &btp
+	ctx.mu.Unlock()
+	*logQP = C.double(btp.BootstrappingParameters.LogQP())
+	*depth = C.int(btp.BootstrappingParameters.MaxLevel() - btp.ResidualParameters.MaxLevel())
+	return 0
+}
+
+// setBootstrapKeys installs the bootstrapping keys; evaluators made with the previous keys are dropped.
+func (ctx *context) setBootstrapKeys(evk *bootstrapping.EvaluationKeys) {
+	ctx.mu.Lock()
+	ctx.btpEvk, ctx.btpBase = evk, nil
+	ctx.boots = make(chan *bootstrapping.Evaluator, runtime.NumCPU())
+	ctx.mu.Unlock()
+}
+
+// bootstrapper takes a bootstrapping evaluator of the context, or makes one; release gives it back. The first
+// is made with Lattigo's constructor, which precomputes the DFT matrices; the others are copies that share those
+// matrices (read only) and have their own evaluators and buffers.
+func (ctx *context) bootstrapper() (*bootstrapping.Evaluator, func(), error) {
+	ctx.mu.Lock()
+	defer ctx.mu.Unlock()
+	if ctx.btp == nil || ctx.btpEvk == nil {
+		return nil, nil, errors.New("no bootstrapping keys")
+	}
+	pool := ctx.boots
+	release := func(b *bootstrapping.Evaluator) func() {
+		return func() {
+			select {
+			case pool <- b:
+			default:
+			}
+		}
+	}
+	select {
+	case b := <-pool:
+		return b, release(b), nil
+	default:
+	}
+	if ctx.btpBase == nil {
+		base, err := bootstrapping.NewEvaluator(*ctx.btp, ctx.btpEvk)
+		if err != nil {
+			return nil, nil, err
+		}
+		ctx.btpBase = base
+		return base, release(base), nil
+	}
+	b := *ctx.btpBase
+	params := b.BootstrappingParameters
+	b.Evaluator = ckks.NewEvaluator(params, b.EvaluationKeys)
+	b.DFTEvaluator = dft.NewEvaluator(params, b.Evaluator)
+	b.Mod1Evaluator = mod1.NewEvaluator(b.Evaluator, polynomial.NewEvaluator(params, b.Evaluator), b.Mod1Parameters)
+	return &b, release(&b), nil
+}
+
+// ckl_bootstrap refreshes a ciphertext to the top level of the residual parameters, at their default scale. The
+// message is first read as m / 2^logB (a change of the recorded scale, no computation), so that it lies in [-1, 1]
+// as the circuit needs, and multiplied back by the integer 2^logB afterwards, which consumes no level. The
+// ciphertext must keep one level (Lattigo scales it to Q[0]/ratio with one rescale).
+//
+//export ckl_bootstrap
+func ckl_bootstrap(h, a C.uint64_t, logB C.int, out *C.uint64_t) C.int {
+	shift := int(logB)
+	return unary(h, a, out, func(e *ckks.Evaluator, x *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+		ctx, err := get[*context](h)
+		if err != nil {
+			return nil, err
+		}
+		b, release, err := ctx.bootstrapper()
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		in := x.CopyNew()
+		factor := new(big.Int).Lsh(big.NewInt(1), uint(shift))
+		in.Scale = in.Scale.Mul(rlwe.NewScale(factor))
+		res, err := b.Bootstrap(in)
+		if err != nil {
+			return nil, err
+		}
+		if shift > 0 {
+			s := res.Scale
+			if err = e.Mul(res, factor, res); err != nil {
+				return nil, err
+			}
+			res.Scale = s
+		}
+		return res, nil
+	})
 }
 
 // ------------------------------------------------------------------------------------------------- encode, encrypt

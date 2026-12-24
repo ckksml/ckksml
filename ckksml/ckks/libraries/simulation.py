@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from ..params import CKKSParams
 from .base import CKKSLibrary, LibraryContext
-from .lattigo import LattigoLibrary
+from .lattigo import BOOT_RING_DIM, BOOT_SCALE_BITS, LattigoLibrary
 
 
 def _unavailable(*_args, **_kwargs):
@@ -59,7 +59,18 @@ class SimulationLibrary(LattigoLibrary):
     def set_threads(self, n: int | None) -> None:
         pass
 
-    def new_context(self, params: CKKSParams, depth: int, scale: int) -> SimulationContext:
+    def bootstrap_layout(self, params: CKKSParams) -> dict[str, int]:
+        """The layout the lattigo backend takes at 128-bit security (13 levels of 40 bits on N = 2^16, which its
+        bootstrapping circuit leaves); simulation does not bootstrap, but it computes the same program."""
+        if params.security_level not in ("128_classic", "none"):
+            raise ValueError("Bootstrapping is available at security_level='128_classic' only")
+        n = int(params.ring_dim or BOOT_RING_DIM)
+        return {"ring_dim": n, "depth": 13, "scale_bits": BOOT_SCALE_BITS, "special_primes": 6}
+
+    def new_context(self, params: CKKSParams, depth: int, scale: int,
+                    bootstrap: dict[str, int] | None = None) -> SimulationContext:
+        if bootstrap is not None:
+            return SimulationContext(self, bootstrap["ring_dim"], bootstrap["ring_dim"] // 2)
         found = self.layout(params, depth, scale)
         if found is None:
             raise ValueError(f"No secure ring for depth={depth} and scale={scale} bits at security "

@@ -22,6 +22,9 @@ evaluator (OpenFHE) override them.
 
 All backends record the rotation indices they are asked for and count operations by type.
 
+Bootstrapping (Lattigo, for models deeper than any ring allows): ``Refresher`` wraps the tracker or the evaluator
+and bootstraps a value just before an operation that would consume more levels than the value has left.
+
 Semantics shared by all backends (CKKS SIMD semantics):
 * a value is a vector of ``slots`` reals;
 * constants are python scalars or numpy vectors of length ``slots`` (plaintexts);
@@ -304,6 +307,104 @@ class DepthTracker(Backend):
             self.rotations.add(k)
         self.ops["rotate"] += 1
         return self._out(self._d(a))
+
+    # ---- bootstrapping (see Refresher) ------------------------------------------------------------
+    budget = 0
+
+    def levels_left(self, a) -> int:
+        return self.budget - self._d(a)
+
+    def bootstrap(self, a, log_bound: int = 0) -> Tracked:
+        return Tracked(0)
+
+
+# ===============================================================================================
+class Refresher(Backend):
+    """Bootstrapping: runs a program on ``inner`` and bootstraps an operand that has fewer levels left than the
+    operation it enters consumes.
+
+    Decisions are made only at the operations the program calls (the polynomial algorithms of ``inner`` run
+    unchanged inside them) and depend only on levels, so the depth analysis (``inner`` a ``DepthTracker``) and the
+    encrypted run (``inner`` the evaluator of the library) bootstrap the same values. ``budget``: the levels of a
+    fresh or bootstrapped ciphertext that operations may consume. ``needs``: a ``DepthTracker`` of the library,
+    which gives the levels each operation consumes. ``log_bound``: every value is below 2^log_bound in absolute
+    value (the bootstrapping circuit works on values in [-1, 1]).
+    """
+
+    def __init__(self, inner: Backend, budget: int, needs: "DepthTracker", log_bound: int = 0):
+        super().__init__(inner.slots)
+        self.inner, self.budget, self.needs, self.log_bound = inner, int(budget), needs, int(log_bound)
+        self.rotations, self.ops = inner.rotations, inner.ops
+        self.name = inner.name
+        if isinstance(inner, DepthTracker):
+            inner.budget = self.budget
+        self._needs_of: dict = {}
+
+    def __getattr__(self, attr):          # what the program asks of the library's evaluator (level, ctx, ...)
+        return getattr(self.inner, attr)
+
+    def _need(self, key, op) -> int:
+        """Levels consumed by an operation, from the depth tracker of the library (cached by ``key``)."""
+        if key is not None and key in self._needs_of:
+            return self._needs_of[key][1]
+        need = op(self.needs).depth
+        if need > self.budget:
+            raise ValueError(f"An operation of this model consumes {need} levels, more than the {self.budget} "
+                             "levels a ciphertext has between two bootstraps")
+        if key is not None:
+            self._needs_of[key] = (key, need)
+        return need
+
+    def _ready(self, a, need: int):
+        """``a``, bootstrapped first when it has fewer than ``need`` levels left."""
+        if _is_const(a) or need == 0 or self.inner.levels_left(a) >= need:
+            return a
+        self.ops["bootstrap"] += 1
+        return self.inner.bootstrap(a, self.log_bound)
+
+    # ---- operations that consume levels ---------------------------------------------------------
+    def mul(self, a, b):
+        need = self._need(None, lambda t: t.mul(Tracked(0), b if _is_const(b) else Tracked(0)))
+        same = a is b
+        a = self._ready(a, need)
+        b = a if same else self._ready(b, need)
+        return self.inner.mul(a, b)
+
+    def square(self, a):
+        return self.inner.square(self._ready(a, self._need("square", lambda t: t.square(Tracked(0)))))
+
+    def wsum(self, values, weights, bias=None):
+        need = self._need("wsum", lambda t: t.wsum([Tracked(0)], [2.0]))
+        return self.inner.wsum([self._ready(v, need) for v in values], weights, bias)
+
+    def cheb(self, a, approx):
+        need = self._need(("cheb", id(approx)), lambda t: t.cheb(Tracked(0), approx))
+        return self.inner.cheb(self._ready(a, need), approx)
+
+    def poly(self, a, coeffs):
+        key = ("poly",) + tuple(float(c) for c in coeffs)
+        return self.inner.poly(self._ready(a, self._need(key, lambda t: t.poly(Tracked(0), coeffs))), coeffs)
+
+    def cheb_unit(self, a, coeffs):
+        key = ("cheb_unit",) + tuple(float(c) for c in coeffs)
+        need = self._need(key, lambda t: t.cheb_unit(Tracked(0), coeffs))
+        return self.inner.cheb_unit(self._ready(a, need), coeffs)
+
+    # ---- operations that consume none -----------------------------------------------------------
+    def add(self, a, b):
+        return self.inner.add(a, b)
+
+    def sub(self, a, b):
+        return self.inner.sub(a, b)
+
+    def neg(self, a):
+        return self.inner.neg(a)
+
+    def rotate(self, a, k):
+        return self.inner.rotate(a, k)
+
+    def sum(self, values):
+        return self.inner.sum(values)
 
 
 # ===============================================================================================

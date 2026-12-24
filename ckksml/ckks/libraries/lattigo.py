@@ -31,6 +31,7 @@ import math
 import os
 import struct
 from collections.abc import Sequence
+from dataclasses import replace
 
 import numpy as np
 
@@ -50,7 +51,10 @@ MAX_KEY_BYTES = 2 << 30
 MAX_SPECIAL_PRIMES = 32
 ENV_LIBRARY = "CKKSML_LATTIGO_LIBRARY"
 _MAGIC = b"CKKSML-LATTIGO1\n"
-_KEY_SECRET, _KEY_PUBLIC, _KEY_RELIN, _KEY_ROTATION = 0, 1, 2, 3
+_KEY_SECRET, _KEY_PUBLIC, _KEY_RELIN, _KEY_ROTATION, _KEY_BOOTSTRAP = 0, 1, 2, 3, 4
+#: bootstrapping: the ring and scale of the circuit's default parameters (Lattigo's N16QP1767H32768H32), and the most
+#: levels tried between two bootstraps
+BOOT_RING_DIM, BOOT_SCALE_BITS, BOOT_MAX_DEPTH = 1 << 16, 40, 24
 
 _LIB: ctypes.CDLL | None = None
 
@@ -92,6 +96,11 @@ _SIGNATURES = {
     "ckl_ciphertext_save": (ctypes.c_int, [_H, ctypes.POINTER(_PU8), ctypes.POINTER(ctypes.c_size_t)]),
     "ckl_ciphertext_load": (ctypes.c_int, [_H, ctypes.c_char_p, ctypes.c_size_t, _PH]),
 }
+#: functions of later bridges: a bridge without them loads, and says so when they are needed
+_OPTIONAL_SIGNATURES = {
+    "ckl_boot_setup": (ctypes.c_int, [_H, ctypes.c_int, _PD, ctypes.POINTER(ctypes.c_int)]),
+    "ckl_bootstrap": (ctypes.c_int, [_H, _H, ctypes.c_int, _PH]),
+}
 
 
 def library_path() -> str:
@@ -115,6 +124,10 @@ def _native() -> ctypes.CDLL:
         for name, (restype, argtypes) in _SIGNATURES.items():
             fn = getattr(lib, name)
             fn.restype, fn.argtypes = restype, argtypes
+        for name, (restype, argtypes) in _OPTIONAL_SIGNATURES.items():
+            fn = getattr(lib, name, None)
+            if fn is not None:
+                fn.restype, fn.argtypes = restype, argtypes
         _LIB = lib
     return _LIB
 
@@ -212,10 +225,18 @@ def _layout_cost(n: int, q: int, p: int) -> int:
     return n * (2 * log_n * (transforms + 2 * q) + extensions)
 
 
+def _boot_function(name: str):
+    fn = getattr(_native(), name, None)
+    if fn is None:
+        raise ImportError("This build of ckksml-lattigo cannot bootstrap; install a newer one")
+    return fn
+
+
 class LattigoLibrary(CKKSLibrary):
     name = "lattigo"
     distribution = "ckksml-lattigo"
     security_levels = SECURITY_LEVELS
+    supports_bootstrapping = True
 
     def load(self):
         return _native()
@@ -304,7 +325,44 @@ class LattigoLibrary(CKKSLibrary):
         found = self.layout(params, depth, scale)
         return None if found is None else found[0]
 
-    def new_context(self, params: CKKSParams, depth: int, scale: int) -> LattigoContext:
+    def bootstrap_layout(self, params: CKKSParams) -> dict[str, int]:
+        """The context of a model that bootstraps: Lattigo's default bootstrapping circuit on N = 2^16 (2^-138
+        failure probability, about 24 bits of precision), with as many levels between bootstraps as the security
+        table allows for both the residual parameters (the computation and its keys) and the bootstrapping
+        parameters (the circuit's primes above them): 13 levels of 40 bits at 128-bit classical security.
+        ``multiplicative_depth`` sets that number of levels instead. Rings without security
+        (``security_level="none"``, tests) take ``ring_dim``."""
+        if params.security_level not in ("128_classic", "none"):
+            raise ValueError("Bootstrapping is available at security_level='128_classic' only (the parameters of "
+                             f"the circuit are not tabulated for {params.security_level!r})")
+        if params.batch_size is not None:
+            raise ValueError("Bootstrapping uses every slot of the ring; batch_size must be None")
+        n = int(params.ring_dim or BOOT_RING_DIM)
+        if params.security_level != "none" and n not in (BOOT_RING_DIM, 2 * BOOT_RING_DIM):
+            raise ValueError(f"Bootstrapping at 128-bit security needs ring_dim 2^16 or 2^17, not {n}")
+        scale = int(params.scaling_mod_size) if params.scaling_mod_size != "auto" else BOOT_SCALE_BITS
+        limit = max_modulus_bits(n, params.security_level)
+        fixed = replace(params, ring_dim=n)
+        depths = ([int(params.multiplicative_depth)] if params.multiplicative_depth is not None
+                  else range(BOOT_MAX_DEPTH, 1, -1))
+        for depth in depths:
+            found = self.layout(fixed, depth, scale)
+            if found is None:
+                continue
+            ctx = LattigoContext(self, n, depth, scale, int(params.first_mod_size), found[1], params.security_level,
+                                 n // 2, bootstrapping=True, check=False)
+            if limit is None or ctx.boot_modulus_bits <= limit:
+                return {"ring_dim": n, "depth": depth, "scale_bits": scale, "special_primes": found[1]}
+        raise ValueError(f"No secure bootstrapping parameters at ring_dim={n} and scale={scale} bits"
+                         + (f" with multiplicative_depth={params.multiplicative_depth}"
+                            if params.multiplicative_depth is not None else ""))
+
+    def new_context(self, params: CKKSParams, depth: int, scale: int,
+                    bootstrap: dict[str, int] | None = None) -> LattigoContext:
+        if bootstrap is not None:
+            return LattigoContext(self, bootstrap["ring_dim"], bootstrap["depth"], bootstrap["scale_bits"],
+                                  int(params.first_mod_size), bootstrap["special_primes"], params.security_level,
+                                  bootstrap["ring_dim"] // 2, bootstrapping=True)
         found = self.layout(params, depth, scale)
         if found is None:
             raise ValueError(f"No secure Lattigo ring for depth={depth} and scale={scale} bits at security "
@@ -324,12 +382,13 @@ class LattigoLibrary(CKKSLibrary):
         h = json.loads(data[start:start + hl])
         return LattigoContext(self, int(h["ring_dim"]), int(h["depth"]), int(h["scale_bits"]),
                               int(h["first_mod_bits"]), int(h["special_primes"]), str(h["security_level"]),
-                              int(slots or h["slots"]))
+                              int(slots or h["slots"]), bootstrapping=bool(h.get("bootstrapping", False)))
 
 
 class LattigoContext(LibraryContext):
     def __init__(self, library: LattigoLibrary, ring_dim: int, depth: int, scale_bits: int, first_mod_bits: int,
-                 special_primes: int, security_level: str, slots: int):
+                 special_primes: int, security_level: str, slots: int, bootstrapping: bool = False,
+                 check: bool = True):
         lib = _native()
         self.library = library
         self.ring_dim, self.depth, self.scale_bits = int(ring_dim), int(depth), int(scale_bits)
@@ -347,6 +406,16 @@ class LattigoContext(LibraryContext):
         self.handle = _Handle(_call(lib.ckl_context_new, self.ring_dim.bit_length() - 1, qa, len(q), pa, len(p)))
         if lib.ckl_slots(self.handle.h) != self.full_slots:
             raise RuntimeError("unexpected Lattigo slot count")
+        self.bootstrapping = bool(bootstrapping)
+        self.boot_modulus_bits = self.boot_depth = None
+        if self.bootstrapping:
+            bits, levels = ctypes.c_double(0.0), ctypes.c_int(0)
+            _check(_boot_function("ckl_boot_setup")(self.h, self.scale_bits, ctypes.byref(bits), ctypes.byref(levels)))
+            self.boot_modulus_bits, self.boot_depth = math.ceil(bits.value), int(levels.value)
+            limit = max_modulus_bits(self.ring_dim, security_level)
+            if check and limit is not None and self.boot_modulus_bits > limit:
+                raise ValueError(f"The bootstrapping parameters ({self.boot_modulus_bits} bits) are not secure at "
+                                 f"{security_level} for N = {self.ring_dim}")
         self.public_key = self.secret_key = None
         self.has_evaluation_keys = False
 
@@ -378,7 +447,19 @@ class LattigoContext(LibraryContext):
         primes = self.depth + 1
         digits = math.ceil(primes / self.special_primes)
         per_key = 2 * digits * (primes + self.special_primes) * self.ring_dim * 8
-        return (1 + int(n_rotations)) * per_key
+        total = (1 + int(n_rotations)) * per_key
+        if self.bootstrapping:
+            total += self._boot_key_estimate()
+        return total
+
+    def _boot_key_estimate(self) -> int:
+        """Bootstrapping keys: about 2 log2(N) rotation keys of the circuit plus its relinearization,
+        conjugation and encapsulation keys, each over the full modulus of the circuit (Q and P, about
+        ``boot_modulus_bits``), with one digit per special prime (Lattigo's default layout)."""
+        primes = math.ceil(self.boot_modulus_bits / 55)
+        special = max(1, math.isqrt(primes))
+        per_key = 2 * math.ceil(primes / special) * primes * self.ring_dim * 8
+        return (2 * (self.ring_dim.bit_length() - 1) + 4) * per_key
 
     def keygen(self, rotations: Sequence[int]) -> None:
         steps = sorted({int(r) % self.slots for r in rotations} - {0})
@@ -406,7 +487,8 @@ class LattigoContext(LibraryContext):
     def save_context(self) -> bytes:
         h = json.dumps({"ring_dim": self.ring_dim, "depth": self.depth, "scale_bits": self.scale_bits,
                         "first_mod_bits": self.first_mod_bits, "special_primes": self.special_primes,
-                        "security_level": self.security_level, "slots": self.slots}).encode()
+                        "security_level": self.security_level, "slots": self.slots,
+                        "bootstrapping": self.bootstrapping}).encode()
         return _MAGIC + struct.pack("<Q", len(h)) + h
 
     def _save_key(self, which: int) -> bytes:
@@ -428,7 +510,10 @@ class LattigoContext(LibraryContext):
         if rotation:
             out["rotation_keys_bytes"] = rotation
         out["public_key_bytes"] = self._key_size(_KEY_PUBLIC)
-        out["eval_keys_bytes"] = out["relin_key_bytes"] + rotation
+        boot = self._key_size(_KEY_BOOTSTRAP) if self.bootstrapping else 0
+        if boot:
+            out["bootstrapping_keys_bytes"] = boot
+        out["eval_keys_bytes"] = out["relin_key_bytes"] + rotation + boot
         return out
 
     def save_public_key(self) -> bytes:
@@ -443,16 +528,24 @@ class LattigoContext(LibraryContext):
         self.public_key = self.secret_key = True
 
     def save_evaluation_keys(self) -> list[bytes]:
+        """[relinearization key, rotation keys if any]; a context that bootstraps always gives three blobs, the
+        rotation keys (possibly empty) and the bootstrapping keys."""
         blobs = [self._save_key(_KEY_RELIN)]
         rotation = self._save_key(_KEY_ROTATION)
-        if rotation:
+        if rotation or self.bootstrapping:
             blobs.append(rotation)
+        if self.bootstrapping:
+            blobs.append(self._save_key(_KEY_BOOTSTRAP))
         return blobs
 
     def load_evaluation_keys(self, blobs: Sequence[bytes]) -> None:
+        if self.bootstrapping and len(blobs) != 3:
+            raise ValueError("A model that bootstraps needs its bootstrapping keys (three blobs of evaluation keys)")
         self._load_key(_KEY_RELIN, blobs[0])
-        if len(blobs) > 1:
+        if len(blobs) > 1 and blobs[1]:
             self._load_key(_KEY_ROTATION, blobs[1])
+        if self.bootstrapping:
+            self._load_key(_KEY_BOOTSTRAP, blobs[2])
         self.has_evaluation_keys = True
 
     def save_ciphertext(self, ct: LattigoCiphertext) -> bytes:
@@ -484,6 +577,17 @@ class LattigoBackend(Backend):
     @staticmethod
     def level(ct: LattigoCiphertext) -> int:
         return ct.level
+
+    # ------------------------------------------------------------------ bootstrapping (Refresher)
+    @staticmethod
+    def levels_left(ct: LattigoCiphertext) -> int:
+        """Levels an operation may consume: the bootstrapping keeps one (it rescales once to bring the message
+        to the ratio its circuit needs)."""
+        return ct.level - 1
+
+    def bootstrap(self, ct: LattigoCiphertext, log_bound: int) -> LattigoCiphertext:
+        """``ct`` back at the top level; its values must be below 2^log_bound in absolute value."""
+        return self._new(self.ctx.depth, _boot_function("ckl_bootstrap"), ct.h, int(log_bound))
 
     def _rescale(self, ct: LattigoCiphertext) -> LattigoCiphertext:
         if ct.level == 0:

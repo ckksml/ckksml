@@ -184,8 +184,17 @@ keys -: the library tells the size only once the keys exist (model.fhe_circuit_.
 ```
 
 The program, its depth and its polynomial approximations are the same on every backend, so a model gives the
-same simulated predictions whichever library executes it. SEAL has no bootstrapping and its largest secure ring
-is 2^15: a model that needs more levels fails at `compile` with a message that suggests the other backends. A
+same simulated predictions whichever library executes it. SEAL's largest secure ring is 2^15: a model that needs
+more levels runs on Lattigo or OpenFHE. A model deeper than every ring allows (a network with eight hidden layers
+needs 88 levels) runs on Lattigo with bootstrapping, which refreshes the ciphertexts during the computation:
+
+```python
+model = MLPClassifier(hidden_layer_sizes=(16,) * 8).fit(X, y).compile(X)   # bootstraps on Lattigo
+model.fhe_circuit_.describe()["bootstrapping"]   # levels between bootstraps, bootstraps per group of samples
+```
+
+`CKKSParams(bootstrapping=True)` bootstraps any model and `False` never; the default bootstraps only a model that no
+ring can hold, since each bootstrap takes seconds. A
 deployment records its backend, and the client and the server must use the same one.
 
 The Lattigo backend comes from `native/lattigo`, a small C library over Lattigo written in Go. Until its wheels
@@ -270,9 +279,10 @@ only: PyTorch and XGBoost keep their usual number of threads in the same process
 ## Limitations
 
 - Training happens in the clear.
-- CKKS bootstrapping is not used, so the depth of a model is limited by the largest ring dimension that fits in
-  memory. Models with many comparisons, such as nearest neighbours, need ring dimensions of 2^16 or more and
-  several gigabytes of keys.
+- Without bootstrapping, the depth of a model is limited by the largest ring dimension that fits in memory.
+  Models with many comparisons, such as nearest neighbours, need ring dimensions of 2^16 or more and several
+  gigabytes of keys. The Lattigo backend bootstraps models deeper than that (a network with many layers), at
+  seconds per bootstrap and with gigabytes of bootstrapping keys; OpenFHE and SEAL do not bootstrap in ckksml.
 - Inputs outside the calibration range are clipped, and their predictions can differ from the clear model.
 - A ciphertext holds the samples of one client, since they share its key. Requests of different clients are
   not merged.

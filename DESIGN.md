@@ -161,6 +161,19 @@ plaintext is as large as half a ciphertext. And the bridge sets Go's collector t
 instead of 100% (`GOGC` overrides it): released ciphertexts are then reclaimed before the heap doubles, which
 halves the peak memory of the deep programs (k-NN: 8.1 GB to 4.4 GB) at the same speed.
 
+Bootstrapping (Lattigo). A model deeper than every ring allows compiles with bootstrapping: `Refresher`
+(`ckks/backend.py`) wraps the depth tracker at compile and the evaluator at run time, and before each operation of
+the program that consumes levels (product, weighted sum, polynomial) it bootstraps an operand that has fewer levels
+left than the operation consumes. The decision depends only on levels and is taken at the operations the program
+calls, not inside the polynomial algorithms, so the tracker and the evaluator bootstrap the same values, and the
+compiled description gives the number of bootstraps per group. The context is the residual part of Lattigo's
+default circuit (N = 2^16, scale 2^40, 13 levels at 128-bit security: the most for which both the residual modulus
+and the circuit's modulus stay within the security table); a ciphertext keeps one level for the circuit, which
+rescales once to reach its message ratio. The circuit works on values in [-1, 1]: before a bootstrap the recorded
+scale is multiplied by 2^b, a power of two above the program's value bound (no computation), and the result is
+multiplied by the integer 2^b, which consumes no level. Lattigo's bootstrapping evaluator precomputes large DFT
+matrices; the bridge makes it once and runs concurrent copies that share them.
+
 The Chebyshev coefficients are computed by ckksml with the formula OpenFHE uses (they agree to 1e-15), and the
 sign polynomials are designed against a fixed copy of OpenFHE's depth table, so a model compiles to the same
 program whichever library is installed.

@@ -35,7 +35,7 @@ from sklearn.utils import get_tags
 from sklearn.utils.metaestimators import available_if
 from sklearn.utils.validation import check_is_fitted
 
-from .ckks.backend import DepthTracker, NumpyBackend, Tracked
+from .ckks.backend import DepthTracker, NumpyBackend, Refresher, Tracked
 from .ckks.context import CKKSContext
 from .ckks.libraries import PREFERENCE, SIMULATION, available_backends, get_library
 from .ckks.params import CKKSParams
@@ -175,7 +175,8 @@ class FHEPlan:
     ``rows`` holds one dict per backend: ``backend``, ``installed``, ``used`` (the backend ``compile`` chose),
     ``fits`` (None when the backend is not installed), and when it fits ``depth``, ``ring_dim``, ``slots``,
     ``scale_bits``, ``rotations`` and ``key_bytes`` (memory of the evaluation keys, None when the library does
-    not tell it before generating them); otherwise ``reason``. Printing the plan shows a table.
+    not tell it before generating them), and ``bootstraps`` (per group of samples) when the model bootstraps there;
+    otherwise ``reason``. Printing the plan shows a table.
     """
 
     _COLUMNS = (("backend", "backend"), ("fits", "fits"), ("depth", "depth"), ("ring_dim", "ring"),
@@ -217,6 +218,8 @@ class FHEPlan:
         widths = [max(len(r[i]) for r in table) for i in range(len(self._COLUMNS))]
         lines = ["  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip() for r in table]
         lines += [f"{row['backend']}: {row['reason']}" for row in self.rows if row.get("reason")]
+        lines += [f"{row['backend']}: bootstraps, {row['bootstraps']} times per group of samples (depth: levels "
+                  "between two bootstraps)" for row in self.rows if "bootstraps" in row]
         if any(row.get("fits") and row.get("key_bytes") is None for row in self.rows):
             lines.append("keys -: the library tells the size only once the keys exist (model.fhe_circuit_.key_sizes())")
         return "\n".join(lines)
@@ -612,24 +615,47 @@ class BaseCKKSEstimator(BaseEstimator):
         library.check_params(params)
         table = library.depth_table(params)
 
-        probe = DepthTracker(slots=1 << 15, technique=params.scaling_technique, table=table, generic=table is None)
-        self._trace(program, probe)
-        ctx = CKKSContext(params, probe.max_depth, max_abs_value=program.value_bound())
-        tracker = DepthTracker(slots=ctx.slots, technique=params.scaling_technique, table=table,
-                               generic=table is None)
-        self._trace(program, tracker)
-        if tracker.max_depth != probe.max_depth:
-            raise RuntimeError("program depth depends on the slot count; this is a bug in the program")
-        ctx.rotations = sorted(tracker.rotations | program.extra_rotations(ctx.slots))
-        self.program_ = program
-        return CKKSCircuit(ctx, program, tracker)
+        def tracker(slots):
+            return DepthTracker(slots=slots, technique=params.scaling_technique, table=table, generic=table is None)
 
-    def _trace(self, program, backend: DepthTracker):
-        """Dry-run every layout the program can use (e.g. both packings for packing='auto')."""
+        probe = tracker(1 << 15)
+        self._trace(program, probe)
+        ctx = None
+        if params.bootstrapping is not True:
+            try:
+                ctx = CKKSContext(params, probe.max_depth, max_abs_value=program.value_bound())
+            except ValueError:
+                if params.bootstrapping is False or not library.supports_bootstrapping:
+                    raise
+        if ctx is None:                      # bootstrapping: asked for, or no ring holds the model
+            layout = library.bootstrap_layout(params)
+            budget = int(layout["depth"]) - 1
+            probe = Refresher(tracker(layout["ring_dim"] // 2), budget, tracker(layout["ring_dim"] // 2))
+            per_group = self._trace(program, probe, count="bootstrap")
+            layout["bootstraps_per_group"] = max(per_group, default=0)
+            ctx = CKKSContext(params, layout["depth"], max_abs_value=program.value_bound(), bootstrap=layout)
+            final = Refresher(tracker(ctx.slots), budget, tracker(ctx.slots))
+        else:
+            final = tracker(ctx.slots)
+        self._trace(program, final)
+        if final.max_depth != probe.max_depth:
+            raise RuntimeError("program depth depends on the slot count; this is a bug in the program")
+        ctx.rotations = sorted(final.rotations | program.extra_rotations(ctx.slots))
+        self.program_ = program
+        return CKKSCircuit(ctx, program, final)
+
+    def _trace(self, program, backend, count: str | None = None) -> list[int]:
+        """Dry-run every layout the program can use (e.g. both packings for packing='auto'); with ``count``, the
+        number of operations of that kind in each group of samples."""
+        per_group = []
         for n in program.trace_counts(backend.slots):
             layout = program.layout(backend.slots, n_samples=n)
             for g in range(layout.n_groups):
+                before = backend.ops[count] if count else 0
                 program.forward(backend, [Tracked(0) for _ in range(layout.n_inputs(g))], layout, g)
+                if count:
+                    per_group.append(backend.ops[count] - before)
+        return per_group
 
     def fhe_plan(self) -> FHEPlan:
         """What each CKKS backend would need to run this compiled model, without generating keys.
@@ -662,7 +688,8 @@ class BaseCKKSEstimator(BaseEstimator):
                 continue
             rows.append({**row, "fits": True, "depth": ctx.depth, "ring_dim": ctx.ring_dim, "slots": ctx.slots,
                          "scale_bits": ctx.scale_bits, "rotations": len(ctx.rotations),
-                         "key_bytes": ctx.lib.estimate_key_bytes(len(ctx.rotations))})
+                         "key_bytes": ctx.lib.estimate_key_bytes(len(ctx.rotations)),
+                         **({"bootstraps": ctx.bootstrap["bootstraps_per_group"]} if ctx.bootstrap else {})})
         return FHEPlan(rows)
 
     def keygen(self, force: bool = False):

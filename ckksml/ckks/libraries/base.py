@@ -43,12 +43,24 @@ class CKKSLibrary:
     def version(self) -> str:
         raise NotImplementedError
 
+    #: whether the library can bootstrap (``CKKSParams.bootstrapping``)
+    supports_bootstrapping: bool = False
+
     # ------------------------------------------------------------------ parameters
     def check_params(self, params: CKKSParams) -> None:
         """Raise ValueError for a parameter the library does not support."""
         if params.security_level not in self.security_levels:
             raise ValueError(f"The {self.name} backend does not support security_level={params.security_level!r}; "
                              f"supported: {sorted(self.security_levels)}")
+        if params.bootstrapping and not self.supports_bootstrapping:
+            raise ValueError(f"The {self.name} backend cannot bootstrap; bootstrapping=True needs the lattigo "
+                             "backend")
+
+    def bootstrap_layout(self, params: CKKSParams) -> dict[str, int]:
+        """The parameters of a context that bootstraps: ``ring_dim``, ``depth`` (levels of a fresh or bootstrapped
+        ciphertext, one of which the bootstrapping keeps), ``scale_bits`` and ``special_primes``. ValueError when
+        the library cannot bootstrap at these parameters."""
+        raise ValueError(f"The {self.name} backend cannot bootstrap")
 
     def depth_offset(self, params: CKKSParams) -> int:
         """Levels the library consumes on top of the program's depth (0 for most scaling techniques)."""
@@ -63,8 +75,10 @@ class CKKSLibrary:
         """The smallest ring dimension that is secure for ``depth`` levels of ``scale`` bits, or None."""
         raise NotImplementedError
 
-    def new_context(self, params: CKKSParams, depth: int, scale: int) -> LibraryContext:
-        """A context with ``depth`` levels of ``scale`` bits (no keys yet)."""
+    def new_context(self, params: CKKSParams, depth: int, scale: int,
+                    bootstrap: dict[str, int] | None = None) -> LibraryContext:
+        """A context with ``depth`` levels of ``scale`` bits (no keys yet); with ``bootstrap`` (from
+        ``bootstrap_layout``), a context that bootstraps."""
         raise NotImplementedError
 
     def load_context(self, data: bytes, slots: int | None = None) -> LibraryContext:
