@@ -64,6 +64,8 @@ class CKKSParams:
             only for a model that no ring can hold; ``True``: always (to compare, or to test); ``False``: never.
             Each bootstrap takes seconds and its keys gigabytes, so a model that fits a ring runs much faster
             without.
+        multiparty: compile for several data owners who hold shares of the secret key (``ckksml.multiparty``);
+            lattigo backend, one more level (the server masks each owner's results), no bootstrapping.
     """
 
     security_level: str = "128_classic"
@@ -82,10 +84,15 @@ class CKKSParams:
     extra: dict[str, Any] = field(default_factory=dict)
     backend: str | None = None
     bootstrapping: bool | None = None
+    multiparty: bool = False
 
     def __post_init__(self):
         if self.bootstrapping not in (None, True, False):
             raise ValueError(f"bootstrapping must be None, True or False, got {self.bootstrapping!r}")
+        if self.multiparty not in (True, False):
+            raise ValueError(f"multiparty must be True or False, got {self.multiparty!r}")
+        if self.multiparty and self.bootstrapping:
+            raise ValueError("multiparty models cannot bootstrap (the bootstrapping keys are not made jointly)")
         if self.backend is not None and self.backend not in BACKEND_NAMES:
             raise ValueError(f"backend must be None or one of {list(BACKEND_NAMES)}, got {self.backend!r}")
         if self.security_level not in SECURITY_LEVELS:

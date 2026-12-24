@@ -100,6 +100,17 @@ _SIGNATURES = {
 _OPTIONAL_SIGNATURES = {
     "ckl_boot_setup": (ctypes.c_int, [_H, ctypes.c_int, _PD, ctypes.POINTER(ctypes.c_int)]),
     "ckl_bootstrap": (ctypes.c_int, [_H, _H, ctypes.c_int, _PH]),
+    "ckl_mp_party_round1": (ctypes.c_int, [_H, ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_longlong),
+                                           ctypes.c_int, ctypes.POINTER(_PU8), ctypes.POINTER(ctypes.c_size_t)]),
+    "ckl_mp_server_round1": (ctypes.c_int, [_H, ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_longlong),
+                                            ctypes.c_int, ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(_PU8),
+                                            ctypes.POINTER(ctypes.c_size_t)]),
+    "ckl_mp_party_round2": (ctypes.c_int, [_H, ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(_PU8),
+                                           ctypes.POINTER(ctypes.c_size_t)]),
+    "ckl_mp_server_round2": (ctypes.c_int, [_H, ctypes.c_char_p, ctypes.c_size_t]),
+    "ckl_mp_decrypt_share": (ctypes.c_int, [_H, _H, ctypes.c_int, ctypes.c_double, ctypes.POINTER(_PU8),
+                                            ctypes.POINTER(ctypes.c_size_t)]),
+    "ckl_mp_decrypt_combine": (ctypes.c_int, [_H, _H, ctypes.c_char_p, ctypes.c_size_t, _PH]),
 }
 
 
@@ -232,11 +243,33 @@ def _boot_function(name: str):
     return fn
 
 
+def _mp_function(name: str):
+    fn = getattr(_native(), name, None)
+    if fn is None:
+        raise ImportError("This build of ckksml-lattigo has no multiparty keys; install a newer one")
+    return fn
+
+
+def pack_messages(parts: Sequence[bytes]) -> bytes:
+    """Byte strings as one message, in the bridge's format (multiparty.go): a uint32 count, then each string as a
+    uint64 length and its bytes, little endian."""
+    out = [struct.pack("<I", len(parts))]
+    for p in parts:
+        out += [struct.pack("<Q", len(p)), bytes(p)]
+    return b"".join(out)
+
+
+def _steps(slots: int, rotations: Sequence[int]):
+    steps = sorted({int(r) % slots for r in rotations} - {0})
+    return (ctypes.c_longlong * max(1, len(steps)))(*steps), len(steps)
+
+
 class LattigoLibrary(CKKSLibrary):
     name = "lattigo"
     distribution = "ckksml-lattigo"
     security_levels = SECURITY_LEVELS
     supports_bootstrapping = True
+    supports_multiparty = True
 
     def load(self):
         return _native()
@@ -467,6 +500,46 @@ class LattigoContext(LibraryContext):
         _check(_native().ckl_keygen(self.h, arr, len(steps)))
         self.public_key = self.secret_key = True
         self.has_evaluation_keys = True
+
+    # ------------------------------------------------------------------ multiparty keys (ckksml/multiparty.py)
+    def mp_party_round1(self, seed: bytes, rotations: Sequence[int]) -> bytes:
+        """Sample this party's share of the secret key; its first message to the server."""
+        arr, n = _steps(self.slots, rotations)
+        out = _take_buffer(_mp_function("ckl_mp_party_round1"), self.h, bytes(seed), len(seed), arr, n)
+        self.secret_key = True
+        return out
+
+    def mp_server_round1(self, seed: bytes, rotations: Sequence[int], messages: Sequence[bytes]) -> bytes:
+        """Aggregate the parties' first messages (in party order); the answer to send to every party."""
+        arr, n = _steps(self.slots, rotations)
+        msg = pack_messages(messages)
+        out = _take_buffer(_mp_function("ckl_mp_server_round1"), self.h, bytes(seed), len(seed), arr, n, msg,
+                           len(msg))
+        self.public_key = True
+        return out
+
+    def mp_party_round2(self, answer: bytes) -> bytes:
+        """Read the server's answer (collective public key); this party's second message."""
+        answer = bytes(answer)
+        out = _take_buffer(_mp_function("ckl_mp_party_round2"), self.h, answer, len(answer))
+        self.public_key = True
+        return out
+
+    def mp_server_round2(self, messages: Sequence[bytes]) -> None:
+        """Aggregate the second messages: the collective evaluation keys are installed."""
+        msg = pack_messages(messages)
+        _check(_mp_function("ckl_mp_server_round2")(self.h, msg, len(msg)))
+        self.has_evaluation_keys = True
+
+    def mp_decrypt_share(self, ct: LattigoCiphertext, target: int, flooding_bits: float) -> bytes:
+        """This party's share of the switch of ``ct`` to the own key of party ``target``."""
+        return _take_buffer(_mp_function("ckl_mp_decrypt_share"), self.h, ct.h, int(target),
+                            float(2.0 ** flooding_bits))
+
+    def mp_decrypt_combine(self, ct: LattigoCiphertext, shares: Sequence[bytes]) -> LattigoCiphertext:
+        """``ct`` under the target party's own key, from every party's share."""
+        msg = pack_messages(shares)
+        return self.wrap(_call(_mp_function("ckl_mp_decrypt_combine"), self.h, ct.h, msg, len(msg)), ct.level)
 
     # ------------------------------------------------------------------ client
     def encrypt(self, vec: np.ndarray) -> LattigoCiphertext:

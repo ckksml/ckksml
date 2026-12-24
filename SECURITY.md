@@ -8,8 +8,8 @@ possible, a script that reproduces the problem. You will get an answer within 14
 
 ## What ckksml protects, and what it does not
 
-- **Confidentiality of the client's data against the server.** The client encrypts its inputs with the CKKS
-  scheme of OpenFHE; the server computes on ciphertexts with public evaluation keys only and never holds the
+- **Confidentiality of the client's data against the server.** The client encrypts its inputs with CKKS (OpenFHE,
+  Lattigo or SEAL); the server computes on ciphertexts with public evaluation keys only and never holds the
   secret key. The default parameters target 128-bit classical security (HE standard); `security_level="none"`
   is insecure and exists only for tests.
 - **The server is honest but curious.** It is assumed to follow the protocol. A malicious server could return a
@@ -25,7 +25,16 @@ possible, a script that reproduces the problem. You will get an answer within 14
   Client-side steps of a `Pipeline` (imputers, encoders) ship their own fitted statistics.
 - **Approximate arithmetic.** CKKS is approximate: decrypted values carry a small error. ckksml bounds every
   value to keep decryption correct, but results are not bit-exact.
-- **No bootstrapping, no side-channel hardening** beyond what OpenFHE provides.
+- **Several data owners (`ckksml.multiparty`).** The owners hold additive shares of the secret key, and every
+  owner takes part in each decryption. The server and the owners are assumed to follow the protocol, and the
+  server not to collude with an owner: a server allied with an owner could ask every owner for decryption shares
+  of another owner's ciphertexts, aimed at its ally, and no owner can tell such ciphertexts from results. An owner
+  alone learns only its own predictions; the server alone learns nothing. Decryption shares carry Gaussian noise
+  (standard deviation 2^30 by default, `noise_flooding_bits`) that hides each owner's key share.
+- **Bootstrapping (Lattigo).** It uses Lattigo's default circuit at 128-bit security; its precision (about 24
+  bits) is below that of a computation without bootstrapping. The bound of the model's values that it needs is
+  derived from the calibration data and stays in the server's files.
+- **No side-channel hardening** beyond what the CKKS libraries provide.
 
 ## Supported versions
 

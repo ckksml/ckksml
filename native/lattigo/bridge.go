@@ -54,6 +54,8 @@ type context struct {
 	btpEvk  *bootstrapping.EvaluationKeys
 	btpBase *bootstrapping.Evaluator
 	boots   chan *bootstrapping.Evaluator
+
+	mp *multipartyState // multiparty keys (multiparty.go)
 }
 
 // Ciphertexts become garbage as soon as Python releases them, and Go's default collector lets the heap grow to

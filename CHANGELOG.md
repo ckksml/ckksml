@@ -35,6 +35,12 @@
   bootstrap and multiplied back after, at no level. `None` (default) bootstraps only a model no ring can hold,
   `True` always, `False` never. The bootstrapping keys travel with the evaluation keys of a deployment; the bound
   of the model's values stays in the server's files.
+- Several data owners in one encrypted request (`ckksml.multiparty`, Lattigo backend,
+  `CKKSParams(multiparty=True)`). The owners hold additive shares of the secret key, made in two rounds of
+  messages through the server; each encrypts its samples under the collective key at the places the server
+  assigns, the server adds the requests into one batch, evaluates the model and masks each owner's results (one
+  more level), and every owner helps switch each owner's results to that owner's own key. Tested on linear models,
+  forests and networks, with the labels of the simulation.
 - Lattigo: keys above 2 GiB are serialized whole (the copy out of the bridge used a 32-bit size), straight into
   the output buffer, and `key_sizes()` no longer serializes them. The rotation keys of a k-NN (8.5 GB) are saved
   in 9 s.

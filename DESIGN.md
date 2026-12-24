@@ -174,6 +174,22 @@ scale is multiplied by 2^b, a power of two above the program's value bound (no c
 multiplied by the integer 2^b, which consumes no level. Lattigo's bootstrapping evaluator precomputes large DFT
 matrices; the bridge makes it once and runs concurrent copies that share them.
 
+Several data owners (Lattigo, `ckksml/multiparty.py`, `native/lattigo/multiparty.go`). The keys follow Mouchet
+et al. (PETS 2021) as implemented in Lattigo's multiparty package: each owner samples a share of the secret key;
+the first round of messages carries shares of the collective public key, of the rotation keys and of the first
+round of the relinearization key, and the second round finishes the relinearization key. The common random
+polynomials come from a public seed of the server, one keyed generator per protocol and per rotation, so every
+side samples the same polynomials in any order. A request needs the samples of all owners in one batch: the layout
+of each program tells which sample each slot holds (`Layout.input_owner`) and which slots hold a sample's results
+(`Layout.output_owner`). Owner k encrypts the packed batch with its own rows, zeros at the other owners' slots and
+1/n of the padding, so that the sum of the n requests is the packed batch of all samples; the programs need no
+change. In the sample-major layout the rotations that sum a block bring values of the next sample into its other
+slots, so only the slot each result is read from belongs to a sample. The server multiplies each output by the
+0/1 mask of each owner's result slots (the one extra level of a multiparty model), and the owners switch each
+masked output to its owner's own public key with the collective public-key switch, whose shares carry Gaussian
+noise of standard deviation 2^30 by default: the noise hides each owner's key share, and its ratio to the scale
+bounds the precision of the results.
+
 The Chebyshev coefficients are computed by ckksml with the formula OpenFHE uses (they agree to 1e-15), and the
 sign polynomials are designed against a fixed copy of OpenFHE's depth table, so a model compiles to the same
 program whichever library is installed.

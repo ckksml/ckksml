@@ -260,6 +260,35 @@ OpenFHE runs on one thread by default, which is the fastest choice below a ring 
 rings, set `CKKSML_NUM_THREADS` (or `OMP_NUM_THREADS`) before importing ckksml. The setting applies to OpenFHE
 only: PyTorch and XGBoost keep their usual number of threads in the same process.
 
+### Several data owners
+
+On the Lattigo backend, several data owners (hospitals, banks) can send their samples in one encrypted request.
+They hold shares of a single secret key, so neither one of them nor the server can decrypt on its own. The server
+adds the requests into one batch, so the owners share the cost of the run, and each owner decrypts only its own
+predictions:
+
+```python
+from ckksml.multiparty import MultipartyClient, MultipartyServer
+
+model = LogisticRegression(ckks_params=CKKSParams(backend="lattigo", multiparty=True)).fit(X, y).compile(X)
+FHEModelDev("deploy/", model).save()
+
+server = MultipartyServer("deploy/", n_parties=3)
+parties = [MultipartyClient("deploy/", party=i, n_parties=3) for i in range(3)]
+
+answer = server.combine_key_shares([p.key_shares(server.setup()) for p in parties])         # keys: two rounds
+server.combine_relinearization_shares([p.relinearization_share(answer) for p in parties])
+
+batch = server.batch([len(X0), len(X1), len(X2)])                                           # one request
+output = server.run([p.encrypt_serialize(Xi, batch) for p, Xi in zip(parties, (X0, X1, X2))])
+results = server.combine_decryption_shares(output, [p.decryption_shares(output) for p in parties])
+y0 = parties[0].predict(results[0])                                                         # party 0 only
+```
+
+Every owner takes part in each decryption, as the protocol needs. The server must not collude with an owner: an
+allied server could have the owners decrypt another owner's data for its ally. The noise that hides each owner's
+key share costs about three decimal places at the default 40-bit scale (`scaling_mod_size=50` keeps about six).
+
 ## Security model
 
 - The server is honest but curious. It follows the protocol and learns nothing from the ciphertexts. ckksml
@@ -268,6 +297,9 @@ only: PyTorch and XGBoost keep their usual number of threads in the same process
   tests.
 - Decrypted results must stay with the client, since CKKS decryptions returned to the server can leak the
   secret key.
+- With several data owners (`ckksml.multiparty`), the server and the owners follow the protocol and the server
+  does not collude with an owner. An owner alone learns only its own predictions, and the server alone learns
+  nothing.
 - The model is only partly protected against the client, which decrypts approximate values and could learn
   about the model from its queries, as with any prediction API.
 - The input range is public to the client. By default it holds the minimum and maximum of each feature in the
@@ -285,7 +317,7 @@ only: PyTorch and XGBoost keep their usual number of threads in the same process
   seconds per bootstrap and with gigabytes of bootstrapping keys; OpenFHE and SEAL do not bootstrap in ckksml.
 - Inputs outside the calibration range are clipped, and their predictions can differ from the clear model.
 - A ciphertext holds the samples of one client, since they share its key. Requests of different clients are
-  not merged.
+  merged only when the clients share a key through `ckksml.multiparty` (Lattigo backend).
 
 ## Contributing
 

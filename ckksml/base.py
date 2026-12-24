@@ -625,7 +625,7 @@ class BaseCKKSEstimator(BaseEstimator):
             try:
                 ctx = CKKSContext(params, probe.max_depth, max_abs_value=program.value_bound())
             except ValueError:
-                if params.bootstrapping is False or not library.supports_bootstrapping:
+                if params.bootstrapping is False or params.multiparty or not library.supports_bootstrapping:
                     raise
         if ctx is None:                      # bootstrapping: asked for, or no ring holds the model
             layout = library.bootstrap_layout(params)

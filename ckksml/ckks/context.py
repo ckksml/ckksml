@@ -108,7 +108,8 @@ class CKKSContext:
                               "log2_value_bound": bootstrap_log_bound(self.max_abs_value),
                               "bootstraps_per_group": int(bootstrap.get("bootstraps_per_group", 0))}
         else:
-            self.depth = max(1, int(depth) + self.offset + int(params.depth_margin))
+            # a multiparty model keeps one level for the masks that give each data owner its own results
+            self.depth = max(1, int(depth) + self.offset + int(params.depth_margin) + int(params.multiparty))
             if params.multiplicative_depth is not None:
                 if params.multiplicative_depth < self.depth:
                     raise ValueError(f"multiplicative_depth={params.multiplicative_depth} is below the program's "
@@ -192,6 +193,7 @@ class CKKSContext:
             "max_abs_value_bound": self.max_abs_value,
             **({"bootstrapping": {k: v for k, v in self.bootstrap.items() if k != "layout"}} if self.bootstrap
                else {}),
+            **({"multiparty": True} if self.params.multiparty else {}),
         }
 
     def key_sizes(self) -> dict[str, int]:

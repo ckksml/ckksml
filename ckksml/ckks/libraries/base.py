@@ -45,6 +45,8 @@ class CKKSLibrary:
 
     #: whether the library can bootstrap (``CKKSParams.bootstrapping``)
     supports_bootstrapping: bool = False
+    #: whether several data owners can share the secret key (``CKKSParams.multiparty``)
+    supports_multiparty: bool = False
 
     # ------------------------------------------------------------------ parameters
     def check_params(self, params: CKKSParams) -> None:
@@ -52,6 +54,9 @@ class CKKSLibrary:
         if params.security_level not in self.security_levels:
             raise ValueError(f"The {self.name} backend does not support security_level={params.security_level!r}; "
                              f"supported: {sorted(self.security_levels)}")
+        if params.multiparty and not self.supports_multiparty:
+            raise ValueError(f"The {self.name} backend has no multiparty keys; multiparty=True needs the lattigo "
+                             "backend")
         if params.bootstrapping and not self.supports_bootstrapping:
             raise ValueError(f"The {self.name} backend cannot bootstrap; bootstrapping=True needs the lattigo "
                              "backend")

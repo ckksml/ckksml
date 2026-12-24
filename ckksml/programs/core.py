@@ -96,6 +96,17 @@ class Layout:
     def unpack(self, outs_per_group: list[list[np.ndarray]], n: int) -> np.ndarray:
         raise NotImplementedError
 
+    # Several data owners in one request (ckksml/multiparty.py) need to know which sample each slot belongs to.
+    def input_owner(self, group: int) -> np.ndarray:
+        """Index (in the whole batch) of the sample whose values each slot of the group's input vectors holds;
+        -1 for padding."""
+        raise NotImplementedError(f"{type(self).__name__} does not support several data owners")
+
+    def output_owner(self, group: int) -> np.ndarray:
+        """Index of the sample whose result each slot of the group's outputs holds, -1 for slots that hold no
+        result (intermediate values that may mix samples)."""
+        raise NotImplementedError(f"{type(self).__name__} does not support several data owners")
+
 
 class FeatureMajorLayout(Layout):
     """``fill``: value of each feature in unused slots. Padding with the centre of the calibration
@@ -125,6 +136,11 @@ class FeatureMajorLayout(Layout):
     def unpack(self, outs_per_group, n):
         cols = [np.stack([o[: self.slots] for o in outs], axis=1) for outs in outs_per_group]
         return np.concatenate(cols, axis=0)[:n]
+
+    def input_owner(self, group):       # sample i of the group in slot i; operations stay in their slot
+        return group * self.slots + np.arange(self.slots)
+
+    output_owner = input_owner
 
 
 class SampleMajorLayout(Layout):
@@ -156,6 +172,19 @@ class SampleMajorLayout(Layout):
         cols = [np.stack([o[: self.per_group * self.block: self.block] for o in outs], axis=1)
                 for outs in outs_per_group]
         return np.concatenate(cols, axis=0)[:n]
+
+    def input_owner(self, group):
+        owner = np.full(self.slots, -1)
+        used = self.per_group * self.block
+        owner[:used] = group * self.per_group + np.arange(used) // self.block
+        return owner
+
+    def output_owner(self, group):
+        """Only slot s*block: the rotations that sum a block bring values of the next sample into its other
+        slots."""
+        owner = np.full(self.slots, -1)
+        owner[: self.per_group * self.block: self.block] = group * self.per_group + np.arange(self.per_group)
+        return owner
 
     def start_mask(self, inside: float = 1.0, outside: float = 0.0) -> np.ndarray:
         """``inside`` at slot s*block (where results are read), ``outside`` everywhere else."""
@@ -215,6 +244,13 @@ class BlockLayout(Layout):
     def unpack(self, outs_per_group, n):
         rows = [np.stack([o[: self.S] for o in outs], axis=1) for outs in outs_per_group]
         return np.concatenate(rows, axis=0)[:n]
+
+    def input_owner(self, group):
+        """Sample s of the group in slot b*S + s of every block; the programs rotate by multiples of S only, so a
+        slot never receives the values of another sample."""
+        return group * self.S + np.arange(self.slots) % self.S
+
+    output_owner = input_owner
 
 
 def choose_layout(packing: str, n_features: int, slots: int, n_samples: int, fill=None) -> Layout:
