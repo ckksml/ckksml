@@ -215,6 +215,28 @@ def test_feature_names_as_in_sklearn(data):
         plain.predict(df[:2])
 
 
+def test_feature_names_out_and_pandas_output_as_in_sklearn(data):
+    import pandas as pd
+    import sklearn.decomposition
+    import sklearn.feature_selection
+    import sklearn.preprocessing
+
+    X, y = data
+    df = pd.DataFrame(X[:, :5], columns=[f"f{i}" for i in range(5)])
+    cases = [("StandardScaler", sklearn.preprocessing, {}), ("MinMaxScaler", sklearn.preprocessing, {}),
+             ("PolynomialFeatures", sklearn.preprocessing, {"degree": 2}),
+             ("PCA", sklearn.decomposition, {"n_components": 2}),
+             ("SelectKBest", sklearn.feature_selection, {"k": 2})]
+    for name, module, kwargs in cases:
+        ours = getattr(cs, name)(**kwargs, ckks_params=FAST).fit(df, y)
+        ref = getattr(module, name)(**kwargs).fit(df, y)
+        assert list(ours.get_feature_names_out()) == list(ref.get_feature_names_out()), name
+    scaler = cs.StandardScaler(ckks_params=FAST).set_output(transform="pandas").fit(df).compile(df)
+    for fhe in ("disable", "simulate"):
+        out = scaler.transform(df[:4], fhe=fhe)
+        assert isinstance(out, pd.DataFrame) and list(out.columns) == list(df.columns), fhe
+
+
 def test_show_versions_reports_the_system_and_the_backends(capsys):
     import ckksml
     from ckksml.ckks.libraries import PREFERENCE, available_backends

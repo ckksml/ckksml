@@ -44,6 +44,10 @@
 - `ckksml.show_versions()` and `python -m ckksml` print the system, the versions of ckksml and its dependencies,
   and each CKKS backend: its version and threads, not installed, or why it does not load.
 
+### Fixes
+- `get_feature_names_out()` of a transformer fitted on a DataFrame returns its column names, as in scikit-learn
+  (it returned `x0`, `x1`, ...), so `set_output(transform="pandas")` keeps them.
+
 ## 0.1.0rc1 (2026-12-17)
 
 First release candidate.

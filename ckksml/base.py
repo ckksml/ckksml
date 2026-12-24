@@ -388,6 +388,9 @@ def _clear_method(name):
         self.check_model_is_fitted()
         if args and hasattr(args[0], "columns"):   # the wrapped model was fitted on arrays
             args = (to_numpy_2d(args[0], **self._input_rules()), *args[1:])
+        if (name == "get_feature_names_out" and not args and kwargs.get("input_features") is None
+                and hasattr(self, "feature_names_in_")):
+            kwargs["input_features"] = self.feature_names_in_   # the column names it never saw, as scikit-learn
         return getattr(self.sklearn_model_, name)(*args, **kwargs)
 
     method.__name__ = method.__qualname__ = name
