@@ -68,6 +68,7 @@ _SIGNATURES = {
     "ckl_keygen": (ctypes.c_int, [_H, ctypes.POINTER(ctypes.c_longlong), ctypes.c_int]),
     "ckl_key_save": (ctypes.c_int, [_H, ctypes.c_int, ctypes.POINTER(_PU8), ctypes.POINTER(ctypes.c_size_t)]),
     "ckl_key_load": (ctypes.c_int, [_H, ctypes.c_int, ctypes.c_char_p, ctypes.c_size_t]),
+    "ckl_key_size": (ctypes.c_int, [_H, ctypes.c_int, ctypes.POINTER(ctypes.c_size_t)]),
     "ckl_plaintext": (ctypes.c_int, [_H, _PD, ctypes.c_int, ctypes.c_int, ctypes.c_double, _PH]),
     "ckl_encrypt": (ctypes.c_int, [_H, _PD, ctypes.c_int, ctypes.c_int, ctypes.c_double, _PH]),
     "ckl_decrypt": (ctypes.c_int, [_H, _H, _PD, ctypes.c_int]),
@@ -134,11 +135,18 @@ def _call(fn, *args) -> int:
     return out.value
 
 
+def _copy_bytes(ptr, size: int) -> bytes:
+    """``size`` bytes at ``ptr``; ctypes.string_at takes a 32-bit size and fails on evaluation keys above 2 GiB."""
+    if size == 0:
+        return b""
+    return memoryview((ctypes.c_ubyte * size).from_address(ctypes.addressof(ptr.contents))).tobytes()
+
+
 def _take_buffer(fn, *args) -> bytes:
     ptr, size = _PU8(), ctypes.c_size_t(0)
     _check(fn(*args, ctypes.byref(ptr), ctypes.byref(size)))
     try:
-        return ctypes.string_at(ptr, size.value)
+        return _copy_bytes(ptr, size.value)
     finally:
         _native().ckl_buffer_free(ptr)
 
@@ -407,6 +415,21 @@ class LattigoContext(LibraryContext):
     def _load_key(self, which: int, data: bytes) -> None:
         data = bytes(data)
         _check(_native().ckl_key_load(self.h, which, data, len(data)))
+
+    def _key_size(self, which: int) -> int:
+        size = ctypes.c_size_t(0)
+        _check(_native().ckl_key_size(self.h, which, ctypes.byref(size)))
+        return size.value
+
+    def key_sizes(self) -> dict[str, int]:
+        """Serialized sizes of the keys, asked of the bridge without serializing them (several GB at large rings)."""
+        out = {"relin_key_bytes": self._key_size(_KEY_RELIN)}
+        rotation = self._key_size(_KEY_ROTATION)
+        if rotation:
+            out["rotation_keys_bytes"] = rotation
+        out["public_key_bytes"] = self._key_size(_KEY_PUBLIC)
+        out["eval_keys_bytes"] = out["relin_key_bytes"] + rotation
+        return out
 
     def save_public_key(self) -> bytes:
         return self._save_key(_KEY_PUBLIC)

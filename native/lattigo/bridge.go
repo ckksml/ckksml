@@ -18,6 +18,7 @@ import "C"
 import (
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"math/big"
 	"os"
@@ -253,6 +254,75 @@ const (
 	keyRotation = 3
 )
 
+// serializable is what Lattigo's keys and ciphertexts implement.
+type serializable interface {
+	BinarySize() int
+	WriteTo(w io.Writer) (int64, error)
+}
+
+// cWriter writes into a C buffer of known size.
+type cWriter struct {
+	buf []byte
+	n   int
+}
+
+func (w *cWriter) Write(p []byte) (int, error) {
+	if len(p) > len(w.buf)-w.n {
+		return 0, errors.New("serialized object larger than its BinarySize")
+	}
+	w.n += copy(w.buf[w.n:], p)
+	return len(p), nil
+}
+
+// serialize writes v straight into a C buffer, without an intermediate Go slice: evaluation keys of deep models
+// take several gigabytes, and each extra copy is as large.
+func serialize(v serializable, outp **C.uchar, outn *C.size_t) C.int {
+	size := v.BinarySize()
+	p := C.malloc(C.size_t(size) + 1)
+	if p == nil {
+		return fail(fmt.Errorf("out of memory for %d bytes", size))
+	}
+	w := &cWriter{buf: unsafe.Slice((*byte)(p), size)}
+	if _, err := v.WriteTo(w); err != nil {
+		C.free(p)
+		return fail(err)
+	}
+	*outp = (*C.uchar)(p)
+	*outn = C.size_t(w.n)
+	return 0
+}
+
+// keyObject is the key of kind which, or nil for an empty set of rotation keys.
+func keyObject(ctx *context, which C.int) (serializable, error) {
+	ctx.mu.Lock()
+	pk, evk := ctx.pk, ctx.evk
+	ctx.mu.Unlock()
+	switch which {
+	case keySecret:
+		if ctx.sk == nil {
+			return nil, errors.New("no secret key")
+		}
+		return ctx.sk, nil
+	case keyPublic:
+		if pk == nil {
+			return nil, errors.New("no public key")
+		}
+		return pk, nil
+	case keyRelin, keyRotation:
+		if evk == nil {
+			return nil, errors.New("no evaluation keys")
+		}
+		if which == keyRelin {
+			return &rlwe.MemEvaluationKeySet{RelinearizationKey: evk.RelinearizationKey}, nil
+		}
+		if len(evk.GaloisKeys) == 0 {
+			return nil, nil
+		}
+		return &rlwe.MemEvaluationKeySet{GaloisKeys: evk.GaloisKeys}, nil
+	}
+	return nil, fmt.Errorf("unknown key kind %d", int(which))
+}
+
 //export ckl_key_save
 func ckl_key_save(h C.uint64_t, which C.int, outp **C.uchar, outn *C.size_t) (rc C.int) {
 	defer guard(&rc)
@@ -260,38 +330,34 @@ func ckl_key_save(h C.uint64_t, which C.int, outp **C.uchar, outn *C.size_t) (rc
 	if err != nil {
 		return fail(err)
 	}
-	var data []byte
-	switch which {
-	case keySecret:
-		if ctx.sk == nil {
-			return fail(errors.New("no secret key"))
-		}
-		data, err = ctx.sk.MarshalBinary()
-	case keyPublic:
-		if ctx.pk == nil {
-			return fail(errors.New("no public key"))
-		}
-		data, err = ctx.pk.MarshalBinary()
-	case keyRelin, keyRotation:
-		if ctx.evk == nil {
-			return fail(errors.New("no evaluation keys"))
-		}
-		part := &rlwe.MemEvaluationKeySet{}
-		if which == keyRelin {
-			part.RelinearizationKey = ctx.evk.RelinearizationKey
-		} else if len(ctx.evk.GaloisKeys) == 0 {
-			return toBuffer(nil, outp, outn) // no rotation keys: an empty blob
-		} else {
-			part.GaloisKeys = ctx.evk.GaloisKeys
-		}
-		data, err = part.MarshalBinary()
-	default:
-		return fail(fmt.Errorf("unknown key kind %d", int(which)))
-	}
+	key, err := keyObject(ctx, which)
 	if err != nil {
 		return fail(err)
 	}
-	return toBuffer(data, outp, outn)
+	if key == nil {
+		return toBuffer(nil, outp, outn) // no rotation keys: an empty blob
+	}
+	return serialize(key, outp, outn)
+}
+
+// ckl_key_size is the serialized size of a key, without serializing it.
+//
+//export ckl_key_size
+func ckl_key_size(h C.uint64_t, which C.int, out *C.size_t) (rc C.int) {
+	defer guard(&rc)
+	ctx, err := get[*context](h)
+	if err != nil {
+		return fail(err)
+	}
+	key, err := keyObject(ctx, which)
+	if err != nil {
+		return fail(err)
+	}
+	*out = 0
+	if key != nil {
+		*out = C.size_t(key.BinarySize())
+	}
+	return 0
 }
 
 //export ckl_key_load
@@ -863,11 +929,7 @@ func ckl_ciphertext_save(a C.uint64_t, outp **C.uchar, outn *C.size_t) (rc C.int
 	if err != nil {
 		return fail(err)
 	}
-	data, err := ct.MarshalBinary()
-	if err != nil {
-		return fail(err)
-	}
-	return toBuffer(data, outp, outn)
+	return serialize(ct, outp, outn)
 }
 
 //export ckl_ciphertext_load
