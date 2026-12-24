@@ -108,3 +108,33 @@ def test_deployment_carries_the_bootstrapping_keys(binary_data, tmp_path):
     result = server.run(client.encrypt_serialize(Xte[:16]), client.get_serialized_evaluation_keys())
     np.testing.assert_allclose(client.predict_proba(result), model.predict_proba(Xte[:16], fhe="simulate"),
                                atol=1e-2)
+
+
+def test_each_bootstrap_has_its_own_bound(binary_data):
+    """The bound a value is divided by before a bootstrap comes from where it is bootstrapped, not from the largest
+    value of the model: an error of 2^(bound - precision) on a value that is small would compound layer after
+    layer."""
+    from ckksml.ckks.backend import DepthTracker, Refresher, Tracked
+
+    Xtr, _, ytr, _ = binary_data
+    m = MLPClassifier(hidden_layer_sizes=(8,) * 6, max_iter=300, random_state=0,
+                      ckks_params=CKKSParams(backend="lattigo", bootstrapping=True)).fit(Xtr, ytr)
+    m.compile(Xtr)
+    b = m.fhe_circuit_.describe()["bootstrapping"]
+    sites = b["log2_site_bounds"]
+    assert len(sites) == b["bootstraps_per_group"] > 0
+    assert all(1 <= s <= b["log2_value_bound"] for s in sites) and min(sites) < b["log2_value_bound"]
+
+    class Recorder(DepthTracker):
+        def bootstrap(self, a, log_bound=0):
+            used.append(log_bound)
+            return super().bootstrap(a, log_bound)
+
+    used = []
+    t = Recorder(16)
+    r = Refresher(t, 3, DepthTracker(16), log_bound=9, site_log_bounds=[4, 5])
+    x = Tracked(0, 1.0)
+    for _ in range(4):
+        x = r.mul(x, x)
+        x = r.mul(x, x)
+    assert used == [4, 5, 4][:len(used)] and len(used) >= 2

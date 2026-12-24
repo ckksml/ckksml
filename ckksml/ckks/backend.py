@@ -223,15 +223,21 @@ class NumpyBackend(Backend):
 
 # ===============================================================================================
 class Tracked:
-    """A value of the DepthTracker: the number of levels consumed to produce it."""
+    """A value of the DepthTracker: the number of levels consumed to produce it, and a bound on the absolute
+    value of its slots (infinite when unknown)."""
 
-    __slots__ = ("depth",)
+    __slots__ = ("depth", "bound")
 
-    def __init__(self, depth: int):
+    def __init__(self, depth: int, bound: float = float("inf")):
         self.depth = int(depth)
+        self.bound = float(bound)
 
     def __repr__(self):
-        return f"Tracked(depth={self.depth})"
+        return f"Tracked(depth={self.depth}, bound={self.bound:.3g})"
+
+
+def _abs_max(c) -> float:
+    return float(np.max(np.abs(np.asarray(c, dtype=float)))) if np.size(c) else 0.0
 
 
 class DepthTracker(Backend):
@@ -254,59 +260,74 @@ class DepthTracker(Backend):
     def _d(self, x) -> int:
         return x.depth if isinstance(x, Tracked) else 0
 
-    def _out(self, depth: int) -> Tracked:
+    def bound_of(self, x) -> float:
+        """A bound on |x| over the slots: propagated from the inputs' bound, or the constant's maximum."""
+        return x.bound if isinstance(x, Tracked) else _abs_max(x)
+
+    def _out(self, depth: int, bound: float = float("inf")) -> Tracked:
         self.max_depth = max(self.max_depth, depth)
-        return Tracked(depth)
+        return Tracked(depth, bound)
 
     def fresh(self) -> Tracked:
         return Tracked(0)
 
     def add(self, a, b):
-        return self._out(max(self._d(a), self._d(b)))
+        return self._out(max(self._d(a), self._d(b)), self.bound_of(a) + self.bound_of(b))
 
     def sub(self, a, b):
         return self.add(a, b)
 
     def neg(self, a):
-        return self._out(self._d(a))
+        return self._out(self._d(a), self.bound_of(a))
 
     def mul(self, a, b):
         self.ops["mul"] += 1
+        bound = self.bound_of(a) * self.bound_of(b)
         if _is_const(b):
             s = _scalar_of(b)
             if s is not None and s in (1.0, -1.0):
-                return self._out(self._d(a))
-            return self._out(self._d(a) + 1)
-        return self._out(max(self._d(a), self._d(b)) + 1)
+                return self._out(self._d(a), bound)
+            return self._out(self._d(a) + 1, bound)
+        return self._out(max(self._d(a), self._d(b)) + 1, bound)
 
     def wsum(self, values, weights, bias=None):
         self.ops["wsum"] += 1
-        return self._out(max(self._d(v) for v in values) + 1)
+        bound = sum(abs(float(w)) * self.bound_of(v) for v, w in zip(values, weights))
+        return self._out(max(self._d(v) for v in values) + 1, bound + (_abs_max(bias) if bias is not None else 0.0))
+
+    @staticmethod
+    def _bounded(out, bound: float):
+        return Tracked(out.depth, min(out.bound, bound)) if isinstance(out, Tracked) else out
 
     def cheb(self, a, approx):
+        # a Chebyshev series is bounded by the sum of its coefficients' magnitudes on its interval
+        bound = float(np.sum(np.abs(approx.coeffs)))
         if self.table is None:
-            return super().cheb(a, approx)
+            return self._bounded(super().cheb(a, approx), bound)
         self.ops[f"cheb{approx.degree}"] += 1
-        return self._out(self._d(a) + cheb_depth(approx.degree, self.table))
+        return self._out(self._d(a) + cheb_depth(approx.degree, self.table), bound)
 
     def poly(self, a, coeffs):
+        x = self.bound_of(a)
+        bound = float(sum(abs(float(c)) * x ** k for k, c in enumerate(coeffs))) if np.isfinite(x) else float("inf")
         if self.table is None:
-            return super().poly(a, coeffs)
+            return self._bounded(super().poly(a, coeffs), bound)
         self.ops[f"poly{len(coeffs) - 1}"] += 1
-        return self._out(self._d(a) + poly_depth(len(coeffs) - 1, self.table))
+        return self._out(self._d(a) + poly_depth(len(coeffs) - 1, self.table), bound)
 
     def cheb_unit(self, a, coeffs):
+        bound = float(np.sum(np.abs(power_to_cheb(coeffs))))           # on inputs in [-1, 1]
         if self.table is None:
-            return super().cheb_unit(a, coeffs)
+            return self._bounded(super().cheb_unit(a, coeffs), bound)
         self.ops[f"cheb_unit{len(coeffs) - 1}"] += 1
-        return self._out(self._d(a) + cheb_unit_depth(len(coeffs) - 1, self.table))
+        return self._out(self._d(a) + cheb_unit_depth(len(coeffs) - 1, self.table), bound)
 
     def rotate(self, a, k):
         k = int(k) % self.slots
         if k:
             self.rotations.add(k)
         self.ops["rotate"] += 1
-        return self._out(self._d(a))
+        return self._out(self._d(a), self.bound_of(a))
 
     # ---- bootstrapping (see Refresher) ------------------------------------------------------------
     budget = 0
@@ -315,7 +336,7 @@ class DepthTracker(Backend):
         return self.budget - self._d(a)
 
     def bootstrap(self, a, log_bound: int = 0) -> Tracked:
-        return Tracked(0)
+        return Tracked(0, self.bound_of(a))
 
 
 # ===============================================================================================
@@ -329,11 +350,20 @@ class Refresher(Backend):
     fresh or bootstrapped ciphertext that operations may consume. ``needs``: a ``DepthTracker`` of the library,
     which gives the levels each operation consumes. ``log_bound``: every value is below 2^log_bound in absolute
     value (the bootstrapping circuit works on values in [-1, 1]).
+
+    ``site_log_bounds``: one such bound per bootstrap of a group of samples, in the order the program bootstraps
+    (the k-th bootstrap of every group uses the k-th bound). A bootstrap returns its value with an absolute error
+    of about 2^(log_bound - precision), so a bound fitted to each place, rather than the largest value of the whole
+    model, keeps the precision of the values that are small. ``sites`` records, during a dry run on a
+    ``DepthTracker``, the bound the tracker gives for each value bootstrapped.
     """
 
-    def __init__(self, inner: Backend, budget: int, needs: "DepthTracker", log_bound: int = 0):
+    def __init__(self, inner: Backend, budget: int, needs: "DepthTracker", log_bound: int = 0,
+                 site_log_bounds: Sequence[int] | None = None):
         super().__init__(inner.slots)
         self.inner, self.budget, self.needs, self.log_bound = inner, int(budget), needs, int(log_bound)
+        self.site_log_bounds = [int(b) for b in site_log_bounds] if site_log_bounds else None
+        self.sites: list[float] = []
         self.rotations, self.ops = inner.rotations, inner.ops
         self.name = inner.name
         if isinstance(inner, DepthTracker):
@@ -355,12 +385,18 @@ class Refresher(Backend):
             self._needs_of[key] = (key, need)
         return need
 
-    def _ready(self, a, need: int):
-        """``a``, bootstrapped first when it has fewer than ``need`` levels left."""
+    def _ready(self, a, need: int, bound: float = float("inf")):
+        """``a``, bootstrapped first when it has fewer than ``need`` levels left. ``bound``: a bound on |a| known
+        from the operation it enters (the interval of a Chebyshev approximation)."""
         if _is_const(a) or need == 0 or self.inner.levels_left(a) >= need:
             return a
+        bound_of = getattr(self.inner, "bound_of", None)
+        self.sites.append(min(bound, bound_of(a)) if bound_of is not None else bound)
+        log_bound = self.log_bound
+        if self.site_log_bounds:
+            log_bound = self.site_log_bounds[self.ops["bootstrap"] % len(self.site_log_bounds)]
         self.ops["bootstrap"] += 1
-        return self.inner.bootstrap(a, self.log_bound)
+        return self.inner.bootstrap(a, log_bound)
 
     # ---- operations that consume levels ---------------------------------------------------------
     def mul(self, a, b):
@@ -379,7 +415,7 @@ class Refresher(Backend):
 
     def cheb(self, a, approx):
         need = self._need(("cheb", id(approx)), lambda t: t.cheb(Tracked(0), approx))
-        return self.inner.cheb(self._ready(a, need), approx)
+        return self.inner.cheb(self._ready(a, need, max(abs(approx.lo), abs(approx.hi))), approx)
 
     def poly(self, a, coeffs):
         key = ("poly",) + tuple(float(c) for c in coeffs)

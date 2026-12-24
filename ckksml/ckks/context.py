@@ -80,7 +80,8 @@ def refreshing(evaluator, library: CKKSLibrary, params: CKKSParams, bootstrap: d
     table = library.depth_table(params)
     needs = DepthTracker(slots=evaluator.slots, technique=params.scaling_technique, table=table,
                          generic=table is None)
-    return Refresher(evaluator, bootstrap["levels_between_bootstraps"], needs, bootstrap["log2_value_bound"])
+    return Refresher(evaluator, bootstrap["levels_between_bootstraps"], needs, bootstrap["log2_value_bound"],
+                     bootstrap.get("log2_site_bounds"))
 
 
 class CKKSContext:
@@ -104,9 +105,13 @@ class CKKSContext:
             if self.scale_bits > params.first_mod_size - headroom_bits(self.max_abs_value):
                 raise ValueError(f"Values up to {self.max_abs_value:.3g} do not fit the {self.scale_bits}-bit scale "
                                  "of the bootstrapping parameters; standardize the inputs or targets")
+            log_bound = bootstrap_log_bound(self.max_abs_value)
             self.bootstrap = {"layout": dict(bootstrap), "levels_between_bootstraps": self.depth - 1,
-                              "log2_value_bound": bootstrap_log_bound(self.max_abs_value),
+                              "log2_value_bound": log_bound,
                               "bootstraps_per_group": int(bootstrap.get("bootstraps_per_group", 0))}
+            sites = bootstrap.get("site_bounds")
+            if sites:                    # the bound of each bootstrap, never above the bound of the whole model
+                self.bootstrap["log2_site_bounds"] = [min(bootstrap_log_bound(b), log_bound) for b in sites]
         else:
             # a multiparty model keeps one level for the masks that give each data owner its own results
             self.depth = max(1, int(depth) + self.offset + int(params.depth_margin) + int(params.multiparty))

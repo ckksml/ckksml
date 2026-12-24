@@ -633,6 +633,12 @@ class BaseCKKSEstimator(BaseEstimator):
             probe = Refresher(tracker(layout["ring_dim"] // 2), budget, tracker(layout["ring_dim"] // 2))
             per_group = self._trace(program, probe, count="bootstrap")
             layout["bootstraps_per_group"] = max(per_group, default=0)
+            # a bound per bootstrap, the k-th of every group: possible when every group bootstraps the same way
+            k = layout["bootstraps_per_group"]
+            if k and all(c == k for c in per_group):
+                groups = np.reshape(probe.sites, (len(per_group), k))
+                if np.all(np.isfinite(groups)):
+                    layout["site_bounds"] = [float(b) for b in groups.max(axis=0)]
             ctx = CKKSContext(params, layout["depth"], max_abs_value=program.value_bound(), bootstrap=layout)
             final = Refresher(tracker(ctx.slots), budget, tracker(ctx.slots))
         else:
@@ -648,11 +654,14 @@ class BaseCKKSEstimator(BaseEstimator):
         """Dry-run every layout the program can use (e.g. both packings for packing='auto'); with ``count``, the
         number of operations of that kind in each group of samples."""
         per_group = []
+        box = getattr(program, "box", None)        # the inputs are clipped to the box before encryption
+        bound = (float(max(np.abs(box.lo).max(), np.abs(box.hi).max())) if box is not None and len(box.lo)
+                 else float("inf"))
         for n in program.trace_counts(backend.slots):
             layout = program.layout(backend.slots, n_samples=n)
             for g in range(layout.n_groups):
                 before = backend.ops[count] if count else 0
-                program.forward(backend, [Tracked(0) for _ in range(layout.n_inputs(g))], layout, g)
+                program.forward(backend, [Tracked(0, bound) for _ in range(layout.n_inputs(g))], layout, g)
                 if count:
                     per_group.append(backend.ops[count] - before)
         return per_group
