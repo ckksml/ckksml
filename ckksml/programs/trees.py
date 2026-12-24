@@ -759,9 +759,10 @@ class TreeProgram(CKKSProgram):
                 h = self.approx.get("tie", 0.0)       # a zero score gives class 0, as scikit-learn
                 return [B.step(B.add(B.mul(outs[0], 1.0 / self.approx["R"][0]), -h), self.approx["sign"])]
             pairs = [(i, j) for i in range(len(outs)) for j in range(i + 1, len(outs))]
-            args = [B.add(B.mul(B.sub(outs[i], outs[j]), 1.0 / R), self.approx.get("tie", 0.0))   # i wins ties
-                    for (i, j), R in zip(pairs, self.approx["R"])]
-            steps = dict(zip(pairs, B.step_many(args, self.approx["sign"])))
+            steps = {}
+            for (i, j), R in zip(pairs, self.approx["R"]):
+                arg = B.add(B.mul(B.sub(outs[i], outs[j]), 1.0 / R), self.approx.get("tie", 0.0))  # i wins ties
+                steps[(i, j)] = B.step(arg, self.approx["sign"])
             onehot = []
             for i in range(len(outs)):
                 fs = [steps[(i, j)] if i < j else B.sub(B.mul(steps[(j, i)], -1.0), -1.0)

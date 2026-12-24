@@ -96,11 +96,10 @@ class QuadraticProgram(CKKSProgram):
         if self.output != "label":
             raise ValueError(f"unsupported fhe_output {self.output!r}")
         R = self.approx["R"]
-        args = []
+        steps = {}
         for (i, j), Rp in zip(self.pairs, R):  # (score_i - score_j) / R, folded into one weighted sum
             w = np.concatenate([self.A[i] - self.A[j], self.W[i] - self.W[j]]) / Rp
-            args.append(B.wsum(values, w, float((self.c[i] - self.c[j]) / Rp)))
-        steps = dict(zip(self.pairs, B.step_many(args, self.approx["sign"])))
+            steps[(i, j)] = B.step(B.wsum(values, w, float((self.c[i] - self.c[j]) / Rp)), self.approx["sign"])
         if self.n_out == 2:
             st = steps[(0, 1)]
             return [st, B.sub(B.mul(st, -1.0), -1.0)]

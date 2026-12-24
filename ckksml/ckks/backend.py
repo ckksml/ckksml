@@ -133,29 +133,6 @@ class Backend:
         last[0] += 0.5
         return self.cheb_unit(a, last)
 
-    def step_many(self, values: list, approx: SignApprox) -> list:
-        """``step`` of each value, stage by stage across the values: the same operations as one ``step`` per value,
-        issued in an order that leaves independent operations side by side (the lattigo backend computes
-        operations concurrently as they are issued)."""
-        stages = approx.stages
-        last = [0.5 * c for c in stages[-1]]
-        last[0] += 0.5
-        for coeffs in list(stages[:-1]) + [last]:
-            values = [self.cheb_unit(v, coeffs) for v in values]
-        return values
-
-    def rot_sum_many(self, values: list, stride: int, count: int) -> list:
-        """``rot_sum`` of each value, rotation by rotation across the values (see ``step_many``)."""
-        if count <= 1:
-            return list(values)
-        if count & (count - 1):
-            raise ValueError("rot_sum count must be a power of two")
-        shift = stride
-        while shift < stride * count:
-            values = [self.add(v, self.rotate(v, shift)) for v in values]
-            shift *= 2
-        return values
-
     def rot_sum(self, a, stride: int, count: int):
         """sum_{m < count} rotate(a, m * stride) with log2(count) rotations (count: power of 2)."""
         if count <= 1:
