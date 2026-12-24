@@ -66,6 +66,10 @@
 - `ckksml.show_versions()` and `python -m ckksml` print the system, the versions of ckksml and its dependencies,
   and each CKKS backend: its version and threads, not installed, or why it does not load.
 
+- Neural networks: `compile` warns when the polynomial activations change more than 1% of the predicted classes
+  on the calibration data (5% of the range for a regression), which happens to deep ReLU networks with
+  `range_mode="box"`, and suggests `range_mode="data"` or a smooth activation.
+
 ### Fixes
 - `get_feature_names_out()` of a transformer fitted on a DataFrame returns its column names, as in scikit-learn
   (it returned `x0`, `x1`, ...), so `set_output(transform="pandas")` keeps them.

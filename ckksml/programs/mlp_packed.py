@@ -33,7 +33,7 @@ from ..ckks.approx import ChebyshevApprox
 from ..common.utils import next_pow2
 from .core import BlockLayout, CKKSProgram, InputBox
 from .linear import _sigmoid, _softmax
-from .mlp import _act_function, _interval_linear, _interval_square
+from .mlp import _act_function, _check_fidelity, _interval_linear, _interval_square
 
 HOMOGENEOUS = ("relu",)
 
@@ -234,9 +234,17 @@ def build_packed_mlp_program(est, X: np.ndarray, model, task: str) -> PackedMLPP
     layers = []
     bound = float(max(xmax.max(), 1.0))
     hmax = xmax                                                     # bound on |inputs| of the current layer
+    Hc = H                                                          # the same layers with exact activations
     for _li, (W, b, act) in enumerate(raw_layers[:-1]):
         W, b = np.asarray(W, dtype=np.float64), np.asarray(b, dtype=np.float64)
         Z = H @ W.T + b
+        if act[0] == "cheb":
+            Hc = _act_function(act[1])(Hc @ W.T + b)
+        elif act[1] == "square":
+            Hc = (Hc @ W.T + b) ** 2
+        else:
+            Zc = Hc @ W.T + b
+            Hc = act[2][0] + act[2][1] * Zc + act[2][2] * Zc * Zc
         if use_box:
             zlo, zhi = _interval_linear(W, b, lo_in, hi_in)
         else:
@@ -296,4 +304,5 @@ def build_packed_mlp_program(est, X: np.ndarray, model, task: str) -> PackedMLPP
     bound = max(bound, float((np.abs(W_out) @ hmax + np.abs(b_out)).max()))
     if not layers:
         raise ValueError("the neuron-packed program needs at least one hidden layer")
+    _check_fidelity(H @ W_out.T + b_out, Hc @ W_out.T + b_out, task, est.range_mode)
     return PackedMLPProgram(box, est.clip_inputs, layers, W_out, b_out, task, bound * 1.05)

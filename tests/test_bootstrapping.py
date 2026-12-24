@@ -58,6 +58,7 @@ def test_libraries_without_bootstrapping_say_so():
         CKKSParams(bootstrapping="yes")
 
 
+@pytest.mark.filterwarnings("ignore::ckksml.ckks.approx.CKKSApproximationWarning")  # deep ReLU, on purpose
 def test_a_model_deeper_than_every_ring_compiles_with_bootstrapping(binary_data):
     Xtr, Xte, ytr, _ = binary_data
     deep = MLPClassifier(hidden_layer_sizes=(8,) * 8, max_iter=300, random_state=0,
@@ -138,3 +139,27 @@ def test_each_bootstrap_has_its_own_bound(binary_data):
         x = r.mul(x, x)
         x = r.mul(x, x)
     assert used == [4, 5, 4][:len(used)] and len(used) >= 2
+
+
+def test_warns_when_activations_change_predictions():
+    """A deep ReLU network on guaranteed intervals: the intervals grow with each layer and the interpolants'
+    error outweighs the values, which compile reports; a shallow one does not warn."""
+    import warnings
+
+    from sklearn.datasets import load_breast_cancer
+    from sklearn.preprocessing import StandardScaler
+
+    from ckksml import CKKSParams
+    from ckksml.ckks.approx import CKKSApproximationWarning
+    from ckksml.sklearn import MLPClassifier
+
+    X, y = load_breast_cancer(return_X_y=True)
+    X = StandardScaler().fit_transform(X)
+    deep = MLPClassifier(hidden_layer_sizes=(16,) * 8, max_iter=500, random_state=0,
+                         ckks_params=CKKSParams(backend="simulation", bootstrapping=True)).fit(X, y)
+    with pytest.warns(CKKSApproximationWarning, match="range_mode='data'"):
+        deep.compile(X)
+    shallow = MLPClassifier(hidden_layer_sizes=(16,) * 2, max_iter=500, random_state=0).fit(X, y)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", CKKSApproximationWarning)
+        shallow.compile(X)

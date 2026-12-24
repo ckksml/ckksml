@@ -106,6 +106,34 @@ def _interval_square(lo, hi):
     return np.where((lo <= 0) & (hi >= 0), 0.0, np.minimum(a, c)), np.maximum(a, c)
 
 
+def _check_fidelity(approx_out: np.ndarray, exact_out: np.ndarray, task: str, range_mode: str):
+    """Warn when the polynomial activations change the network's outputs on the calibration data: with
+    range_mode="box" the guaranteed intervals of a deep network grow layer after layer, the data use a small part
+    of them, and the error of a ReLU interpolant, fixed relative to its interval, outweighs the values."""
+    import warnings
+
+    from ..ckks.approx import CKKSApproximationWarning
+
+    if task == "classification":
+        def labels(o):
+            return (o[:, 0] > 0) if o.shape[1] == 1 else o.argmax(axis=1)
+        changed = float(np.mean(labels(approx_out) != labels(exact_out)))
+        if changed <= 0.01:
+            return
+        what = f"change {changed:.0%} of the predicted classes"
+    else:
+        spread = float(np.ptp(exact_out)) or 1.0
+        err = float(np.abs(approx_out - exact_out).max()) / spread
+        if err <= 0.05:
+            return
+        what = f"move the outputs by up to {err:.0%} of their range"
+    hint = (" With range_mode='box' the intervals the activations are fitted on grow with each layer; "
+            "range_mode='data' fits them on the calibration data, or a smooth activation such as tanh needs a "
+            "lower degree." if range_mode == "box" else " A smooth activation such as tanh, or fewer layers, helps.")
+    warnings.warn(f"The polynomial activations {what} on the calibration data.{hint}",
+                  CKKSApproximationWarning, stacklevel=4)
+
+
 def build_nn_program(est, X: np.ndarray, model, task: str) -> NNProgram:
     """Fold polynomial activations, fit the per-neuron activation approximations and build the head.
 
@@ -128,6 +156,7 @@ def build_nn_program(est, X: np.ndarray, model, task: str) -> NNProgram:
     layers = model.layers()
     hidden: list[dict] = []
     fold = None  # coefficients (c0, c1, c2) of the previous polynomial activation to fold
+    Hc = H       # the same layers with exact activations
     for li, (W, b, act) in enumerate(layers):
         if fold is not None:
             fname, (c0, c1, c2) = fold
@@ -139,6 +168,11 @@ def build_nn_program(est, X: np.ndarray, model, task: str) -> NNProgram:
         if li == len(layers) - 1:
             break
         Z = H @ W_eff.T + b_eff
+        Zc = Hc @ W_eff.T + b_eff
+        if act[0] == "exact":
+            Hc = np.concatenate([Zc * Zc, Zc], axis=1) if act[1] == "poly2" else Zc * Zc
+        else:
+            Hc = _act_function(act[1])(Zc)
         zlo_box, zhi_box = _interval_linear(W_eff, b_eff, lo_in, hi_in)
         kind, name, coeffs = act
         layer = {"W": W_eff, "b": b_eff}
@@ -181,6 +215,7 @@ def build_nn_program(est, X: np.ndarray, model, task: str) -> NNProgram:
             layer["bound"] *= 1.0 + 2.0 * est.range_margin
         hidden.append(layer)
 
+    _check_fidelity(H @ W_eff.T + b_eff, Hc @ W_eff.T + b_eff, task, est.range_mode)
     # output head: logits (score) / sigmoid-softmax (proba) / argmax (label), via the linear program
     n_out = W_eff.shape[0]
     output = est.fhe_output

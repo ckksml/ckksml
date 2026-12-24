@@ -24,7 +24,8 @@ X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_
 scaler = StandardScaler().fit(X_train)
 X_train, X_test = scaler.transform(X_train), scaler.transform(X_test)
 
-model = MLPClassifier(hidden_layer_sizes=(16,) * 8, max_iter=500, random_state=0,
+# tanh: on a deep network the guaranteed intervals of ReLU grow layer after layer (see the guide)
+model = MLPClassifier(hidden_layer_sizes=(16,) * 8, activation="tanh", max_iter=500, random_state=0,
                       ckks_params=CKKSParams(backend="lattigo")).fit(X_train, y_train)
 model.compile(X_train)
 info = model.fhe_circuit_.describe()

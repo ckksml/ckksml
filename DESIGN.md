@@ -384,7 +384,12 @@ makes the encrypted comparison agree with the library on every possible input.
   `range_mode="data"` the intervals are measured on the calibration data instead (tighter, lower degree,
   but an unseen input can leave them: in one ReLU network a test sample produced a pre-activation of 19.6
   in a neuron calibrated on [-8, 8], and the whole ciphertext failed to decode). The `Square` and `Poly2`
-  activations are polynomials and are evaluated exactly; their intervals are propagated exactly.
+  activations are polynomials and are evaluated exactly; their intervals are propagated exactly. The
+  propagated intervals grow with depth: in a deep ReLU network the calibration data use a small part of them, and
+  the interpolant's error, fixed relative to its interval, outweighs the values. Compilation runs the calibration
+  data through the network with exact and with approximated activations and warns
+  (`CKKSApproximationWarning`) when more than 1% of the predicted classes change, or a regression output moves by
+  more than 5% of its range.
 - k-nearest neighbours: `d_j - d_i` is linear in the query because the squared norm of the query
   cancels, so all pairwise comparisons cost one plaintext-weighted sum followed by one composite sign.
 
