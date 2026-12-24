@@ -38,8 +38,9 @@
   such as a network with eight hidden layers (depth 88), now compiles: the depth analysis places a bootstrap
   before each operation that would consume more levels than its operand has left, and the encrypted run
   bootstraps the same values. It uses Lattigo's default circuit on N = 2^16 at 128-bit security (13 levels between
-  bootstraps, about 24 bits of precision); the values are divided by a power of two that bounds them before each
-  bootstrap and multiplied back after, at no level. `None` (default) bootstraps only a model no ring can hold,
+  bootstraps, about 24 bits of precision); before each bootstrap the value is divided by a power of two that bounds it at
+  that place (a bound propagated through the program from the input box) and multiplied back after, at no level;
+  on an eight-layer network at 128-bit security the encrypted outputs agree with the simulation within 1e-4. `None` (default) bootstraps only a model no ring can hold,
   `True` always, `False` never. The bootstrapping keys travel with the evaluation keys of a deployment; the bound
   of the model's values stays in the server's files.
 - Several data owners in one encrypted request (`ckksml.multiparty`, Lattigo backend,

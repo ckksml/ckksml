@@ -170,8 +170,12 @@ compiled description gives the number of bootstraps per group. The context is th
 default circuit (N = 2^16, scale 2^40, 13 levels at 128-bit security: the most for which both the residual modulus
 and the circuit's modulus stay within the security table); a ciphertext keeps one level for the circuit, which
 rescales once to reach its message ratio. The circuit works on values in [-1, 1]: before a bootstrap the recorded
-scale is multiplied by 2^b, a power of two above the program's value bound (no computation), and the result is
-multiplied by the integer 2^b, which consumes no level. Lattigo's bootstrapping evaluator precomputes large DFT
+scale is multiplied by 2^b (no computation), and the result is multiplied by the integer 2^b, which consumes no
+level. A bootstrap returns its value with an absolute error of about 2^(b - 24), so b is chosen per bootstrap: the
+depth tracker propagates a bound on every value from the input box (weighted sums, products, the coefficients of a
+Chebyshev series, the interval of the approximation a value enters), the dry run records it at each bootstrap, and
+the k-th bootstrap of every group uses the k-th bound, capped by the program's value bound. With the program's
+bound at every bootstrap, an eight-layer network lost 14 bits per bootstrap and its encrypted outputs were noise. Lattigo's bootstrapping evaluator precomputes large DFT
 matrices; the bridge makes it once and runs concurrent copies that share them.
 
 Several data owners (Lattigo, `ckksml/multiparty.py`, `native/lattigo/multiparty.go`). The keys follow Mouchet
