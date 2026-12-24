@@ -153,9 +153,9 @@ def depth_table(scaling_technique_name: str = "FLEXIBLEAUTO") -> dict[str, objec
     return get_library("openfhe").measured_depth_table(scaling_technique_name)
 
 
-def cheb_depth(degree: int, technique="FLEXIBLEAUTO") -> int:
-    """Depth of a Chebyshev series of ``degree`` on [lo, hi] (``technique``: an OpenFHE scaling technique, a depth
-    table, or None for ``REFERENCE_DEPTH_TABLE``)."""
+def cheb_depth(degree: int, technique=None) -> int:
+    """Depth of a Chebyshev series of ``degree`` on [lo, hi] (``technique``: None for ``REFERENCE_DEPTH_TABLE``, the
+    default, which needs no CKKS library; a depth table; or an OpenFHE scaling technique, measured on OpenFHE)."""
     table = _table(technique)["cheb"]
     for d in sorted(table):
         if degree <= d:
@@ -169,14 +169,14 @@ def cheb_depth(degree: int, technique="FLEXIBLEAUTO") -> int:
     return table[top] + len(seq) + int(np.ceil(np.log2((degree + 1) / (seq[-1] + 1))))
 
 
-def poly_depth(degree: int, technique="FLEXIBLEAUTO") -> int:
+def poly_depth(degree: int, technique=None) -> int:
     table = _table(technique)["poly"]
     if degree in table:
         return table[degree]
     return table[max(table)] + int(np.ceil(np.log2((degree + 1) / (max(table) + 1))))
 
 
-def cheb_unit_depth(degree: int, technique="FLEXIBLEAUTO") -> int:
+def cheb_unit_depth(degree: int, technique=None) -> int:
     """Depth of a Chebyshev series on [-1, 1] (``Backend.cheb_unit``)."""
     table = _table(technique)["cheb_unit"]
     if degree in table:
@@ -252,7 +252,7 @@ class ChebyshevApprox:
         c[0] /= 2.0
         return npcheb.chebval(t, c)
 
-    def depth(self, technique: str = "FLEXIBLEAUTO") -> int:
+    def depth(self, technique=None) -> int:
         return cheb_depth(self.degree, technique)
 
     def to_dict(self):
@@ -330,7 +330,7 @@ class SignApprox:
             y = _polyval(c, y)
         return y
 
-    def depth(self, technique: str = "FLEXIBLEAUTO") -> int:
+    def depth(self, technique=None) -> int:
         return (self.d_g + self.d_f) * cheb_unit_depth(2 * self.n + 1, technique)
 
     @classmethod

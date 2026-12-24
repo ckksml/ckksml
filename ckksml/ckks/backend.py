@@ -236,12 +236,13 @@ class DepthTracker(Backend):
 
     ``table``: depths of the native polynomial primitives of the library (``CKKSLibrary.depth_table``), or None
     when the library evaluates polynomials with the generic algorithms of ``Backend``, which the tracker then runs.
-    Without ``table`` or ``generic``, the table is the one measured on OpenFHE for ``technique``.
+    Without ``table`` or ``generic``, the table is ``REFERENCE_DEPTH_TABLE`` (no CKKS library needed), or, when
+    ``technique`` names an OpenFHE scaling technique, the one measured on OpenFHE for it.
     """
 
     name = "depth"
 
-    def __init__(self, slots: int, technique: str = "FLEXIBLEAUTO", table: dict | None = None, generic: bool = False):
+    def __init__(self, slots: int, technique: str | None = None, table: dict | None = None, generic: bool = False):
         super().__init__(slots)
         self.technique = technique
         self.table = None if generic else (table if table is not None else technique)

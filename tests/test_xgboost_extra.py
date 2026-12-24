@@ -70,6 +70,8 @@ def test_disable_equals_xgboost(cls, sk_cls, data, fit_kw, request, regression_d
 
 @pytest.mark.parametrize("output", ["per_tree", "score", "proba", "label"])
 def test_rf_classifier_binary(output, binary_data):
+    if output == "label" and SEAL_DEFAULT:
+        pytest.skip("deeper than the SEAL backend allows on some platforms (24 or 25 levels)")
     Xtr, Xte, ytr, _ = binary_data
     m = cx.XGBRFClassifier(ckks_params=FAST, n_bits=5, fhe_output=output, n_estimators=4, max_depth=3).fit(Xtr, ytr)
     m.compile(Xtr)
