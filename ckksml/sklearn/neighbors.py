@@ -142,23 +142,23 @@ class KNNProgram(CKKSProgram):
     def forward(self, B, inputs, layout, group):
         consts = layout.consts
         n = self.n_pad
-        votes = None
-        for ch in consts["chunks"]:
-            D = B.add(B.sum([B.mul(inputs[f], ch["P"][f]) for f in range(self.n_features)]), ch["C"])
-            s = B.step(D, self.sign_dist)
-            rank = B.rot_sum(s, 1, consts["rank_sum"])
-            top = B.step(B.sub(B.mul(rank, -1.0 / n), -(self.k - 0.5) / n), self.sign_rank)
-            v = [B.rot_sum(B.mul(top, lab), n, consts["vote_sum"]) for lab in ch["labels"]]
-            votes = v if votes is None else [B.add(a, b) for a, b in zip(votes, v)]
+        chunks = consts["chunks"]
+        # every stage across all chunks before the next one: the chunks are independent, and issuing them side by
+        # side lets a backend that computes operations concurrently work on all of them at once
+        D = [B.add(B.sum([B.mul(inputs[f], ch["P"][f]) for f in range(self.n_features)]), ch["C"]) for ch in chunks]
+        s = B.step_many(D, self.sign_dist)
+        rank = B.rot_sum_many(s, 1, consts["rank_sum"])
+        top = B.step_many([B.sub(B.mul(r, -1.0 / n), -(self.k - 0.5) / n) for r in rank], self.sign_rank)
+        n_labels = len(chunks[0]["labels"])
+        v = B.rot_sum_many([B.mul(t, lab) for t, ch in zip(top, chunks) for lab in ch["labels"]], n, consts["vote_sum"])
+        votes = [B.sum(v[c * n_labels + j] for c in range(len(chunks))) for j in range(n_labels)]
         if self.output == "votes":
             return votes
         # encrypted argmax with deterministic tie-break towards the smallest class (like scikit-learn)
         C = self.n_classes
         pairs = [(a, b) for a in range(C) for b in range(a + 1, C)]
-        steps = {}
-        for a, b in pairs:
-            diff = B.mul(B.add(B.sub(votes[a], votes[b]), 0.5), 1.0 / (self.k + 1))    # a wins ties
-            steps[(a, b)] = B.step(diff, self.sign_vote)
+        diffs = [B.mul(B.add(B.sub(votes[a], votes[b]), 0.5), 1.0 / (self.k + 1)) for a, b in pairs]   # a wins ties
+        steps = dict(zip(pairs, B.step_many(diffs, self.sign_vote)))
         onehot = []
         for a in range(C):
             fs = [steps[(a, b)] if a < b else B.sub(B.mul(steps[(b, a)], -1.0), -1.0) for b in range(C) if b != a]

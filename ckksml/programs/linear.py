@@ -242,7 +242,7 @@ class LinearProgram(CKKSProgram):
         if o == "label" and self.n_out == 1:
             return [B.step(lin[0], self.approx["sign"])]
         # multiclass one-hot: class i wins iff s_i > s_j for every j != i
-        steps = {p: B.step(v, self.approx["sign"]) for p, v in zip(self.pairs, lin)}
+        steps = dict(zip(self.pairs, B.step_many(list(lin[:len(self.pairs)]), self.approx["sign"])))
         onehot = []
         for i in range(self.n_out):
             factors = []
