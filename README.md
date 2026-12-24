@@ -25,15 +25,17 @@ Encrypted inference for scikit-learn, XGBoost and PyTorch models with the CKKS h
 
 ckksml evaluates trained models on encrypted data. The client encrypts its samples, the server computes the
 predictions on the ciphertexts, and only the client can decrypt the result. The cryptography comes from
-[OpenFHE](https://github.com/openfheorg/openfhe-development) or
-[Microsoft SEAL](https://github.com/microsoft/SEAL).
+[OpenFHE](https://github.com/openfheorg/openfhe-development), [Lattigo](https://github.com/tuneinsight/lattigo)
+or [Microsoft SEAL](https://github.com/microsoft/SEAL), with the same compiled model on each.
 
 Every ckksml model is a scikit-learn estimator with the class name and the parameters of the model it wraps.
 Encryption adds a `compile` step and an `fhe` argument to the prediction methods, and ckksml chooses the
 encryption parameters, the multiplicative depth and the polynomial approximations itself.
 
 CKKS packs thousands of values into one ciphertext, so one encrypted evaluation processes a whole batch of
-samples at about the cost of one. ckksml is built around that property.
+samples at about the cost of one. ckksml is built around that property. On the Lattigo backend, models deeper than
+any ring allows run with bootstrapping, and several data owners who share a key can send their samples in one
+request.
 
 ## Try it in Colab
 
