@@ -12,7 +12,7 @@ class FheMode(str, Enum):
     SIMULATE: the exact FHE program (same packing, same polynomial approximations, same clipping)
               evaluated with numpy on clear slot vectors. It predicts the FHE result without
               encryption; the only thing missing is the CKKS noise (~1e-7 relative).
-    EXECUTE:  real CKKS encryption with OpenFHE: client packs + encrypts, server evaluates on
+    EXECUTE:  real CKKS encryption (OpenFHE or SEAL): client packs + encrypts, server evaluates on
               ciphertexts, client decrypts + post-processes.
     """
 

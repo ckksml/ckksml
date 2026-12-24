@@ -1,0 +1,164 @@
+"""The CKKS library layer: choosing a backend, the generic polynomial algorithms, and the same models on every
+installed library (encrypted results against the simulation, client/server deployment)."""
+
+import importlib.util
+
+import numpy as np
+import pytest
+from conftest import FAST
+
+import ckksml.sklearn as cs
+from ckksml import CKKSParams
+from ckksml.ckks import available_backends, default_backend, get_library
+from ckksml.ckks.approx import ChebyshevApprox, SignApprox, power_to_cheb
+from ckksml.ckks.backend import Backend, DepthTracker, NumpyBackend, Tracked
+from ckksml.deployment import FHEModelClient, FHEModelDev, FHEModelServer
+
+INSTALLED = available_backends()
+HAS_SEAL = importlib.util.find_spec("seal") is not None
+
+
+def _params(backend):
+    return dict(FAST, backend=backend)
+
+
+# ----------------------------------------------------------------------------- choosing a backend
+def test_backend_names_are_checked():
+    with pytest.raises(ValueError, match="backend"):
+        CKKSParams(backend="heaan")
+    assert CKKSParams(backend="seal").backend == "seal"
+    assert CKKSParams().backend is None
+
+
+def test_default_backend_follows_the_environment(monkeypatch):
+    monkeypatch.setenv("CKKSML_BACKEND", INSTALLED[0])
+    assert default_backend() == INSTALLED[0]
+    monkeypatch.setenv("CKKSML_BACKEND", "nope")
+    with pytest.raises(ValueError, match="CKKSML_BACKEND"):
+        default_backend()
+    monkeypatch.delenv("CKKSML_BACKEND")
+    assert default_backend() in INSTALLED
+
+
+@pytest.mark.skipif(not HAS_SEAL, reason="seal-python is not installed")
+def test_seal_refuses_what_it_does_not_support(binary_data):
+    Xtr, _, ytr, _ = binary_data
+    for bad in ({"scaling_technique": "FIXEDAUTO"}, {"key_switch_technique": "BV"},
+                {"secret_key_dist": "SPARSE_TERNARY"}, {"security_level": "128_quantum"}):
+        m = cs.LogisticRegression(ckks_params=dict(_params("seal"), **bad)).fit(Xtr, ytr)
+        with pytest.raises(ValueError, match="seal backend does not support"):
+            m.compile(Xtr)
+
+
+# ----------------------------------------------------------------------------- generic polynomial algorithms
+class _GenericNumpy(NumpyBackend):
+    """The simulation, but polynomials evaluated with the generic algorithms of ``Backend``."""
+
+    cheb = Backend.cheb
+    poly = Backend.poly
+    cheb_unit = Backend.cheb_unit
+
+
+@pytest.mark.parametrize("name,lo,hi,degree", [("sigmoid", -8, 8, 5), ("tanh", -3, 2, 13), ("exp", -4, 1, 27),
+                                               ("sigmoid", -12, 12, 59), ("relu", -2, 2, 119)])
+def test_generic_chebyshev_matches_the_interpolant(name, lo, hi, degree):
+    approx = ChebyshevApprox.fit(name, lo, hi, degree=degree)
+    x = np.linspace(lo, hi, 257)
+    B = _GenericNumpy(len(x))
+    np.testing.assert_allclose(B.cheb(x, approx), approx(x), atol=1e-9)
+
+
+@pytest.mark.parametrize("coeffs", [[0.3], [0.1, -2.0], [1.0, 0.0, -0.5, 0.25], list(np.linspace(-1, 1, 16))])
+def test_generic_power_and_unit_series(coeffs):
+    x = np.linspace(-1, 1, 101)
+    B = _GenericNumpy(len(x))
+    expected = np.polynomial.polynomial.polyval(x, coeffs)
+    np.testing.assert_allclose(B.poly(x, coeffs), expected, atol=1e-9)
+    np.testing.assert_allclose(B.cheb_unit(x, coeffs), expected, atol=1e-9)
+
+
+def test_generic_sign_stages():
+    s = SignApprox.design(0.05, tol=1e-2)
+    x = np.concatenate([np.linspace(-1, -0.05, 50), np.linspace(0.05, 1, 50)])
+    np.testing.assert_allclose(_GenericNumpy(len(x)).sign(x, s), s(x), atol=1e-9)
+
+
+@pytest.mark.parametrize("degree", [1, 2, 3, 5, 7, 13, 15, 27, 59, 119])
+def test_generic_depth(degree):
+    """ceil(log2(d + 1)) + 1 levels on [-1, 1], one more with the affine map of [lo, hi]."""
+    T = DepthTracker(slots=8, generic=True)
+    unit = T.cheb_unit(Tracked(0), [0.1] * (degree + 1)).depth
+    assert unit <= int(np.ceil(np.log2(degree + 1))) + 1
+    approx = ChebyshevApprox.fit("tanh", -1, 2, degree=degree) if degree > 1 else None
+    if approx is not None:
+        assert T.cheb(Tracked(0), approx).depth <= unit + 1
+
+
+def test_power_to_cheb_convention():
+    c = power_to_cheb([0.0, 0.0, 1.0])            # x^2 = (T_0 + T_2) / 2, T_0 term halved: c0 = 1.0
+    np.testing.assert_allclose(c, [1.0, 0.0, 0.5])
+
+
+# ----------------------------------------------------------------------------- the same models on every library
+MODELS = [
+    ("logistic", lambda p: cs.LogisticRegression(ckks_params=p, fhe_output="proba"), "binary"),
+    ("tree", lambda p: cs.DecisionTreeClassifier(ckks_params=p, max_depth=3, random_state=0), "binary"),
+    ("forest", lambda p: cs.RandomForestClassifier(ckks_params=p, n_estimators=3, max_depth=3, n_bits=4,
+                                                   random_state=0), "binary"),
+    ("mlp", lambda p: cs.MLPClassifier(ckks_params=p, hidden_layer_sizes=(6,), max_iter=300, random_state=0), "iris"),
+    ("ridge", lambda p: cs.Ridge(ckks_params=p), "regression"),
+]
+
+
+@pytest.mark.parametrize("backend", INSTALLED)
+@pytest.mark.parametrize("label,make,data", MODELS, ids=[m[0] for m in MODELS])
+def test_encrypted_matches_simulation(backend, label, make, data, binary_data, iris_data, regression_data):
+    Xtr, Xte, ytr, _ = {"binary": binary_data, "iris": iris_data, "regression": regression_data}[data]
+    m = make(_params(backend)).fit(Xtr, ytr).compile(Xtr)
+    assert m.fhe_circuit_.describe()["backend"] == backend
+    X = Xte[:8]
+    if data == "regression":
+        np.testing.assert_allclose(m.predict(X, fhe="execute"), m.predict(X, fhe="simulate"), rtol=1e-3, atol=1e-3)
+    else:
+        np.testing.assert_allclose(m.predict_proba(X, fhe="execute"), m.predict_proba(X, fhe="simulate"), atol=2e-3)
+
+
+@pytest.mark.parametrize("backend", INSTALLED)
+def test_deployment_on_every_backend(backend, binary_data, tmp_path):
+    Xtr, Xte, ytr, _ = binary_data
+    m = cs.RandomForestClassifier(ckks_params=_params(backend), n_estimators=2, max_depth=3, n_bits=4,
+                                  random_state=0).fit(Xtr, ytr).compile(Xtr)
+    FHEModelDev(tmp_path / "dep", m).save()
+    client = FHEModelClient(tmp_path / "dep", key_dir=tmp_path / "keys")
+    assert client.backend == backend
+    server = FHEModelServer(tmp_path / "dep")
+    out = server.run(client.encrypt_serialize(Xte[:6]), client.get_serialized_evaluation_keys())
+    np.testing.assert_array_equal(client.predict(out), m.predict(Xte[:6], fhe="simulate"))
+    again = FHEModelClient(tmp_path / "dep", key_dir=tmp_path / "keys")      # keys read back from key_dir
+    np.testing.assert_array_equal(again.predict(out), client.predict(out))
+
+
+@pytest.mark.skipif(len(INSTALLED) < 2, reason="needs two CKKS libraries")
+def test_payloads_of_another_backend_are_refused(binary_data, tmp_path):
+    Xtr, Xte, ytr, _ = binary_data
+    paths = {}
+    for b in INSTALLED[:2]:
+        m = cs.LogisticRegression(ckks_params=_params(b)).fit(Xtr, ytr).compile(Xtr)
+        FHEModelDev(tmp_path / b, m).save()
+        paths[b] = tmp_path / b
+    a, b = INSTALLED[:2]
+    client = FHEModelClient(paths[a])
+    with pytest.raises(ValueError, match="same backend"):
+        FHEModelServer(paths[b]).run(client.encrypt_serialize(Xte[:2]), client.get_serialized_evaluation_keys())
+
+
+@pytest.mark.skipif(not HAS_SEAL, reason="seal-python is not installed")
+def test_seal_scales_stay_close_to_the_target():
+    from ckksml.ckks.libraries.seal import _chain
+
+    primes, scales = _chain(1 << 15, 18, 40, 60)
+    assert len(primes) == 18 + 2 and len(set(primes)) == len(primes)
+    assert max(abs(np.log2(s) - 40) for s in scales) < 1e-4
+    lib = get_library("seal")
+    assert lib.ring_dim(CKKSParams(backend="seal"), 18, 40) == 1 << 15
+    assert lib.ring_dim(CKKSParams(backend="seal"), 40, 40) is None          # beyond SEAL's largest secure ring

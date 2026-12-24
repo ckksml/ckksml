@@ -6,10 +6,19 @@ abstract backend ``B``. The same function then runs on three backends:
 * ``NumpyBackend``   (``fhe="simulate"``): slot vectors are numpy arrays; non-linear functions use
   the *same polynomial approximations* as the encrypted run. Simulation therefore reproduces the
   FHE output up to CKKS noise, and is used for calibration, accuracy estimates and tests.
-* ``OpenFHEBackend`` (``fhe="execute"``): slot vectors are CKKS ciphertexts.
+* the evaluator of a CKKS library (``fhe="execute"``): slot vectors are ciphertexts
+  (``OpenFHEBackend``, ``SEALBackend``; see ``ckksml.ckks.libraries``).
 * ``DepthTracker``   (``compile``): values are just integers (consumed levels). Running the program
-  on it gives the exact multiplicative depth (using the empirically measured per-primitive depths
-  of ``approx.depth_table``) and the set of rotation indices -> minimal context and minimal keys.
+  on it gives the exact multiplicative depth and the set of rotation indices -> minimal context and
+  minimal keys. Polynomials cost the depths measured on the library when it evaluates them natively
+  (OpenFHE), and otherwise the tracker runs the generic algorithms below, as the library will.
+
+Polynomial evaluation. ``cheb``, ``poly`` and ``cheb_unit`` have generic implementations here, built
+on ``mul``/``add``/``wsum`` only: the baby-step giant-step evaluation of a Chebyshev series (powers
+T_1..T_{k-1} of the baby steps, T_k, T_2k, T_4k, ... of the giant steps, and recursive division by
+the giant steps). A series of degree d costs ceil(log2(d + 1)) + 1 levels, plus one for the affine map
+of [lo, hi] onto [-1, 1], and about k + log2(d / k) + d / k ciphertext products. Libraries with a native
+evaluator (OpenFHE) override them.
 
 All backends record the rotation indices they are asked for and count operations by type.
 
@@ -73,10 +82,18 @@ class Backend:
         raise NotImplementedError
 
     def cheb(self, a, approx: ChebyshevApprox):
-        raise NotImplementedError
+        """The Chebyshev interpolant ``approx`` (on [approx.lo, approx.hi]) at ``a``."""
+        self.ops[f"cheb{approx.degree}"] += 1
+        lo, hi = approx.lo, approx.hi
+        y = a if (lo, hi) == (-1.0, 1.0) else self.add(self.mul(a, 2.0 / (hi - lo)), -(hi + lo) / (hi - lo))
+        coeffs = [float(c) for c in approx.coeffs]
+        coeffs[0] /= 2.0
+        return _as_value(self, a, _cheb_series(self, y, coeffs))
 
     def poly(self, a, coeffs: Sequence[float]):
-        raise NotImplementedError
+        """The polynomial with power-basis ``coeffs`` at ``a``."""
+        self.ops[f"poly{len(coeffs) - 1}"] += 1
+        return _as_value(self, a, _power_series(self, a, [float(c) for c in coeffs]))
 
     def cheb_unit(self, a, coeffs: Sequence[float]):
         """The polynomial with power-basis ``coeffs`` on inputs in [-1, 1], evaluated in the Chebyshev basis.
@@ -85,7 +102,10 @@ class Backend:
         (the composite sign stages: up to ~110 in the power basis, ~1 in the Chebyshev basis). Measured on
         OpenFHE, N = 2^16, scale 40: error per sign stage 7e-5 with ``poly``, 4e-7 with ``cheb_unit``, same depth.
         """
-        raise NotImplementedError
+        self.ops[f"cheb_unit{len(coeffs) - 1}"] += 1
+        cheb = power_to_cheb(coeffs)
+        cheb[0] /= 2.0
+        return _as_value(self, a, _cheb_series(self, a, cheb))
 
     def rotate(self, a, k: int):
         raise NotImplementedError
@@ -212,13 +232,19 @@ class Tracked:
 
 
 class DepthTracker(Backend):
-    """Computes the exact multiplicative depth and the rotation keys of a program."""
+    """Computes the exact multiplicative depth and the rotation keys of a program.
+
+    ``table``: depths of the native polynomial primitives of the library (``CKKSLibrary.depth_table``), or None
+    when the library evaluates polynomials with the generic algorithms of ``Backend``, which the tracker then runs.
+    Without ``table`` or ``generic``, the table is the one measured on OpenFHE for ``technique``.
+    """
 
     name = "depth"
 
-    def __init__(self, slots: int, technique: str = "FLEXIBLEAUTO"):
+    def __init__(self, slots: int, technique: str = "FLEXIBLEAUTO", table: dict | None = None, generic: bool = False):
         super().__init__(slots)
         self.technique = technique
+        self.table = None if generic else (table if table is not None else technique)
         self.max_depth = 0
 
     def _d(self, x) -> int:
@@ -254,16 +280,22 @@ class DepthTracker(Backend):
         return self._out(max(self._d(v) for v in values) + 1)
 
     def cheb(self, a, approx):
+        if self.table is None:
+            return super().cheb(a, approx)
         self.ops[f"cheb{approx.degree}"] += 1
-        return self._out(self._d(a) + cheb_depth(approx.degree, self.technique))
+        return self._out(self._d(a) + cheb_depth(approx.degree, self.table))
 
     def poly(self, a, coeffs):
+        if self.table is None:
+            return super().poly(a, coeffs)
         self.ops[f"poly{len(coeffs) - 1}"] += 1
-        return self._out(self._d(a) + poly_depth(len(coeffs) - 1, self.technique))
+        return self._out(self._d(a) + poly_depth(len(coeffs) - 1, self.table))
 
     def cheb_unit(self, a, coeffs):
+        if self.table is None:
+            return super().cheb_unit(a, coeffs)
         self.ops[f"cheb_unit{len(coeffs) - 1}"] += 1
-        return self._out(self._d(a) + cheb_unit_depth(len(coeffs) - 1, self.technique))
+        return self._out(self._d(a) + cheb_unit_depth(len(coeffs) - 1, self.table))
 
     def rotate(self, a, k):
         k = int(k) % self.slots
@@ -274,129 +306,157 @@ class DepthTracker(Backend):
 
 
 # ===============================================================================================
-class OpenFHEBackend(Backend):
-    """Runs the program on CKKS ciphertexts (server side: needs only public evaluation keys)."""
+# Generic polynomial evaluation (baby-step giant-step), on the primitives of any backend
+# ===============================================================================================
 
-    name = "execute"
 
-    def __init__(self, ctx, max_cached_plaintexts: int = 256):
-        super().__init__(ctx.slots)
-        self.ctx = ctx
-        self.cc = ctx.cc
-        self._pt_cache = {}
-        self._max_cached = max_cached_plaintexts
-        self._cheb_coeffs = {}
+def _trim(coeffs: list[float]) -> list[float]:
+    while len(coeffs) > 1 and coeffs[-1] == 0.0:
+        coeffs = coeffs[:-1]
+    return coeffs
 
-    # plaintext encoding, cached per (array identity, level): model constants used by several
-    # sample groups are encoded once; the cache is bounded (FIFO) because an encoded plaintext is
-    # as large as a ciphertext half (N * levels * 8 bytes).
-    def _pt(self, arr: np.ndarray, level: int):
-        key = (id(arr), level)
-        entry = self._pt_cache.get(key)
-        if entry is not None and entry[0] is arr:
-            return entry[1]
-        self.ops["encode"] += 1
-        pt = self.cc.MakeCKKSPackedPlaintext(np.ascontiguousarray(arr, dtype=np.float64), 1, level)
-        if len(self._pt_cache) >= self._max_cached:
-            self._pt_cache.pop(next(iter(self._pt_cache)))
-        self._pt_cache[key] = (arr, pt)
-        return pt
 
-    def add(self, a, b):
-        self.ops["add"] += 1
-        if _is_const(b):
-            s = _scalar_of(b)
-            if s is not None:
-                return a if s == 0.0 else self.cc.EvalAdd(a, s)
-            return self.cc.EvalAdd(a, self._pt(b, a.GetLevel()))
-        return self.cc.EvalAdd(a, b)
+def _split(degree: int) -> tuple[int, int]:
+    """(k, m): baby steps k = 2^l and m giant steps with k * 2^m > degree, fewest ciphertext products."""
+    total = max(1, int(degree) + 1)
+    best = None
+    for log_k in range(0, total.bit_length() + 1):
+        k = 1 << log_k
+        m = max(0, int(np.ceil(np.log2(total / k)))) if total > k else 0
+        cost = k + m + (1 << m)
+        if best is None or cost < best[0]:
+            best = (cost, k, m)
+    return best[1], best[2]
 
-    def sub(self, a, b):
-        self.ops["add"] += 1
-        if _is_const(b):
-            s = _scalar_of(b)
-            if s is not None:
-                return a if s == 0.0 else self.cc.EvalSub(a, s)
-            return self.cc.EvalSub(a, self._pt(b, a.GetLevel()))
-        return self.cc.EvalSub(a, b)
 
-    def neg(self, a):
-        return self.cc.EvalNegate(a)
+_NUMBER = (int, float, np.integer, np.floating)
 
-    def mul(self, a, b):
-        self.ops["mul"] += 1
-        if _is_const(b):
-            s = _scalar_of(b)
-            if s is not None:
-                if s == 1.0:
-                    return a
-                if s == -1.0:
-                    return self.cc.EvalNegate(a)
-                return self.cc.EvalMult(a, s)
-            return self.cc.EvalMult(a, self._pt(b, a.GetLevel()))
-        self.ops["mul_ct"] += 1
-        if a is b:
-            return self.cc.EvalSquare(a)
-        return self.cc.EvalMult(a, b)
 
-    def wsum(self, values, weights, bias=None):
-        self.ops["wsum"] += 1
-        pairs = [(v, float(w)) for v, w in zip(values, weights) if w != 0.0]
-        if not pairs:
-            # all-zero weights: 0 * x keeps the ciphertext shape/level
-            out = self.cc.EvalMult(values[0], 0.0)
-        elif len(pairs) == 1:
-            out = self.cc.EvalMult(pairs[0][0], pairs[0][1])
+def _as_value(B, x, value):
+    """A constant result (a polynomial of degree 0) as a value of the backend, with the shape of ``x``.
+
+    Inside the polynomial algorithms constants are plain numbers; a numpy array is a value (the simulation)."""
+    if isinstance(value, _NUMBER):
+        return B.add(B.mul(x, 0.0), float(value))
+    return value
+
+
+def _combine(B, q, giant, r):
+    """q * giant + r, where q and r are values or constants (None = 0)."""
+    if q is None:
+        prod = None
+    elif isinstance(q, _NUMBER):
+        prod = B.mul(giant, float(q)) if q != 0.0 else None
+    else:
+        prod = B.mul(q, giant)
+    if prod is None:
+        return r
+    if r is None or (isinstance(r, _NUMBER) and r == 0.0):
+        return prod
+    return B.add(prod, r)
+
+
+def _linear(B, coeffs: list[float], basis: list):
+    """sum_j coeffs[j] * basis[j] with basis[0] = 1 (a constant); returns a value, a constant or None."""
+    coeffs = _trim(coeffs)
+    values = [basis[j] for j in range(1, len(coeffs)) if coeffs[j] != 0.0]
+    weights = [coeffs[j] for j in range(1, len(coeffs)) if coeffs[j] != 0.0]
+    bias = coeffs[0]
+    if not values:
+        return bias if bias != 0.0 else None
+    if len(values) == 1:
+        out = values[0] if weights[0] == 1.0 else B.mul(values[0], weights[0])
+        return B.add(out, bias) if bias != 0.0 else out
+    return B.wsum(values, weights, bias if bias != 0.0 else None)
+
+
+def _cheb_series(B, y, coeffs: list[float]):
+    """sum_k coeffs[k] T_k(y), y in [-1, 1] (standard basis: f = sum c_k T_k)."""
+    coeffs = _trim([float(c) for c in coeffs])
+    degree = len(coeffs) - 1
+    if degree == 0:
+        return coeffs[0]
+    k, m = _split(degree)
+    k = max(k, 2)
+
+    T = {1: y}
+
+    def cheb_power(j: int):
+        """T_j(y) by T_{a+b} = 2 T_a T_b - T_{|a-b|}, with a the largest power of 2 below j (depth ceil(log2 j))."""
+        if j in T:
+            return T[j]
+        if j & (j - 1) == 0:              # T_{2a} = 2 T_a^2 - 1
+            half = cheb_power(j // 2)
+            sq = B.mul(half, half)
+            T[j] = B.sub(B.add(sq, sq), 1.0)
+            return T[j]
+        a = 1 << (j.bit_length() - 1)
+        b = j - a
+        prod = B.mul(cheb_power(a), cheb_power(b))
+        prod = B.add(prod, prod)
+        T[j] = B.sub(prod, cheb_power(a - b)) if a != b else B.sub(prod, 1.0)
+        return T[j]
+
+    baby = [1.0] + [cheb_power(j) for j in range(1, k)]
+
+    def evaluate(c: list[float], giant_index: int):
+        """c has degree < k * 2^giant_index; divides by T_{k * 2^(giant_index - 1)}."""
+        c = _trim(c)
+        if len(c) <= k:
+            return _linear(B, c, baby)
+        K = k << (giant_index - 1)
+        if len(c) <= K:
+            return evaluate(c, giant_index - 1)
+        # c = q * T_K + r with T_i = 2 T_{i-K} T_K - T_{2K-i} for K < i < 2K, and T_K = T_0 T_K
+        q = [0.0] * (len(c) - K)
+        r = list(c[:K])
+        q[0] = c[K]
+        for i in range(K + 1, len(c)):
+            q[i - K] += 2.0 * c[i]
+            r[2 * K - i] -= c[i]
+        return _combine(B, evaluate(q, giant_index - 1), cheb_power(K), evaluate(r, giant_index - 1))
+
+    return evaluate(coeffs, m)
+
+
+def _power_series(B, x, coeffs: list[float]):
+    """sum_k coeffs[k] x^k with the same baby-step giant-step structure (x^{a+b} = x^a x^b)."""
+    coeffs = _trim([float(c) for c in coeffs])
+    degree = len(coeffs) - 1
+    if degree == 0:
+        return coeffs[0]
+    k, m = _split(degree)
+    k = max(k, 2)
+    P = {1: x}
+
+    def power(j: int):
+        if j in P:
+            return P[j]
+        a = 1 << (j.bit_length() - 1)
+        if a == j:
+            half = power(j // 2)
+            P[j] = B.mul(half, half)
         else:
-            out = self.cc.EvalLinearWSum([p[0] for p in pairs], [p[1] for p in pairs])
-        if bias is not None:
-            out = self.add(out, bias)
-        return out
+            P[j] = B.mul(power(a), power(j - a))
+        return P[j]
 
-    def cheb(self, a, approx):
-        self.ops[f"cheb{approx.degree}"] += 1
-        return self.cc.EvalChebyshevSeries(a, approx.coeffs, approx.lo, approx.hi)
+    baby = [1.0] + [power(j) for j in range(1, k)]
 
-    def poly(self, a, coeffs):
-        self.ops[f"poly{len(coeffs) - 1}"] += 1
-        return self.cc.EvalPoly(a, [float(c) for c in coeffs])
+    def evaluate(c: list[float], giant_index: int):
+        c = _trim(c)
+        if len(c) <= k:
+            return _linear(B, c, baby)
+        K = k << (giant_index - 1)
+        if len(c) <= K:
+            return evaluate(c, giant_index - 1)
+        return _combine(B, evaluate(c[K:], giant_index - 1), power(K), evaluate(c[:K], giant_index - 1))
 
-    def cheb_unit(self, a, coeffs):
-        self.ops[f"cheb_unit{len(coeffs) - 1}"] += 1
-        key = tuple(float(c) for c in coeffs)
-        cheb = self._cheb_coeffs.get(key)
-        if cheb is None:
-            cheb = self._cheb_coeffs[key] = power_to_cheb(key)
-        return self.cc.EvalChebyshevSeries(a, cheb, -1.0, 1.0)
+    return evaluate(coeffs, m)
 
-    def rotate(self, a, k):
-        k = int(k) % self.slots
-        if k == 0:
-            return a
-        self.rotations.add(k)
-        self.ops["rotate"] += 1
-        return self.cc.EvalRotate(a, k)
 
-    def rot_sum(self, a, stride, count):
-        """In-place accumulation variant (fresh accumulator, so shared inputs are never mutated)."""
-        if count <= 1:
-            return a
-        if count & (count - 1):
-            raise ValueError("rot_sum count must be a power of two")
-        acc = self.cc.EvalAdd(a, self.rotate(a, stride))
-        shift = 2 * stride
-        while shift < stride * count:
-            self.cc.EvalAddInPlace(acc, self.rotate(acc, shift))
-            self.ops["add"] += 1
-            shift *= 2
-        return acc
+def __getattr__(name):
+    if name == "OpenFHEBackend":       # moved to the OpenFHE library module, which loads OpenFHE
+        from .libraries.openfhe import OpenFHEBackend
 
-    def sum(self, values):
-        values = list(values)
-        if len(values) == 1:
-            return values[0]
-        acc = self.cc.EvalAdd(values[0], values[1])
-        for v in values[2:]:
-            self.cc.EvalAddInPlace(acc, v)
-        self.ops["add"] += len(values) - 1
-        return acc
+        return OpenFHEBackend
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

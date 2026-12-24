@@ -5,8 +5,8 @@
 ckksml supports models with the scikit-learn estimator interface: scikit-learn (`ckksml.sklearn`), the
 scikit-learn interface of XGBoost (`ckksml.xgboost`) and PyTorch multilayer perceptrons with skorch's
 interface (`ckksml.torch`). Each class is a scikit-learn estimator with the class name and constructor
-parameters of the model it wraps, whose inference can run on data encrypted with the CKKS scheme from
-OpenFHE. Models without that interface (arbitrary torch modules, ONNX graphs) are out of scope. A `compile` step and an `fhe` argument on
+parameters of the model it wraps, whose inference can run on data encrypted with the CKKS scheme, from
+OpenFHE or Microsoft SEAL (section 2.3). Models without that interface (arbitrary torch modules, ONNX graphs) are out of scope. A `compile` step and an `fhe` argument on
 `predict`, `predict_proba` and `decision_function` are added to the scikit-learn API; this workflow was
 inspired by Concrete ML, which provides encrypted inference with TFHE. Everything else follows scikit-learn's
 own conventions, checked by its `check_estimator`: attributes created by `fit` and `compile` end with an
@@ -25,10 +25,11 @@ the reason for each.
 ckksml/
   _threads.py          OpenMP thread policy, applied while OpenFHE is loaded
   base.py              estimator base class: parameter signatures, fit / compile / predict, registry
-  ckks/params.py       CKKSParams: the parameters of OpenFHE's CCParamsCKKSRNS
+  ckks/params.py       CKKSParams: the CKKS parameters (named as in OpenFHE's CCParamsCKKSRNS) and the backend
   ckks/context.py      CKKSContext: parameter selection, key generation, encryption, decryption
-  ckks/approx.py       Chebyshev interpolants, composite sign polynomials, depth table
-  ckks/backend.py      Backend operations; NumpyBackend, OpenFHEBackend, DepthTracker
+  ckks/approx.py       Chebyshev interpolants, composite sign polynomials, depth tables
+  ckks/backend.py      Backend operations, generic polynomial algorithms; NumpyBackend, DepthTracker
+  ckks/libraries/      one module per CKKS library: the interface (base.py), openfhe.py, seal.py
   programs/            encrypted programs, independent of the library a model comes from
     core.py            input box, packing layouts, CKKSProgram
     linear.py          linear models and their output heads
@@ -52,7 +53,7 @@ power-basis polynomials, rotations). Three backends execute it:
 | Backend | Used by | Values |
 |---|---|---|
 | `NumpyBackend` | `fhe="simulate"` | numpy vectors of slot values |
-| `OpenFHEBackend` | `fhe="execute"` | CKKS ciphertexts |
+| `OpenFHEBackend`, `SEALBackend` | `fhe="execute"` | CKKS ciphertexts |
 | `DepthTracker` | `compile` | number of consumed levels |
 
 Simulation and execution evaluate the same polynomials on the same packed data, so their results
@@ -60,15 +61,17 @@ differ only by CKKS noise. The test suite checks this for every model.
 
 ### 2.2 Parameter selection
 
-1. The program is run on `DepthTracker`. The depth of each primitive (Chebyshev series of a given
-   degree, power-basis polynomial, multiplication) is measured once on the installed OpenFHE build
-   and cached in `~/.cache/ckksml`.
+1. The program is run on `DepthTracker`. With OpenFHE, the depth of each primitive (Chebyshev series
+   of a given degree, power-basis polynomial, multiplication) is measured once on the installed build
+   and cached in `~/.cache/ckksml`. With SEAL, the tracker runs the generic polynomial algorithms of
+   section 2.3 itself, so the depth is that of the code that will execute.
 2. Each program reports a bound on the magnitude of every value it computes (inputs over the
    clipping box, partial linear forms, outputs of the approximations). After the last rescaling a
    ciphertext encrypts m·Δ modulo q0, so |m| must stay below 2^(log2 q0 − log2 Δ − 1). Scaling
    factors that leave less headroom than the bound (with a factor 4 margin) are excluded.
-3. For each remaining candidate scaling factor (50, 45, 40 and 35 bits), OpenFHE is asked for the ring
-   dimension that meets the requested security level. The smallest ring dimension is kept, and among
+3. For each remaining candidate scaling factor (50, 45, 40 and 35 bits), the backend gives the ring
+   dimension that meets the requested security level (OpenFHE computes it; for SEAL it is the smallest
+   ring whose modulus fits SEAL's bound for that level). The smallest ring dimension is kept, and among
    equal ring dimensions the largest scaling factor.
 4. Rotation keys are generated only for the indices the program uses.
 
@@ -82,7 +85,43 @@ decrypt) to 1.8·10^4 (which does). Compilation refuses an encrypted softmax whe
 5·10^4 and points to `fhe_output="score"` or `"label"`. Tree ensembles, whose scores are not linear in
 the input, use a constant shift.
 
-### 2.3 Packing
+### 2.3 CKKS libraries
+
+`ckksml/ckks/libraries` hides the library behind two classes. `CKKSLibrary` checks the parameters, gives the
+ring dimension for a depth and a scaling factor, and creates or loads a context. `LibraryContext` holds the keys,
+encrypts and decrypts, serializes the context, keys and ciphertexts for deployment, and returns the evaluator
+that runs programs on ciphertexts. A model chooses its library with `CKKSParams(backend=...)`; without it, the
+environment variable `CKKSML_BACKEND` or the first installed library (OpenFHE, then SEAL) is used. Deployment
+files record the backend, and clients and servers refuse payloads from another one.
+
+Libraries were chosen among those that implement CKKS, are used in the research community and are maintained.
+OpenFHE is the default: it has bootstrapping, rings up to 2^17 and a polynomial evaluator. Microsoft SEAL adds
+wheels for macOS and Windows. Lattigo (Go) is the next candidate; it needs a bridge to Python.
+
+SEAL provides the CKKS primitives and leaves the rest to the application. `seal.py` supplies:
+
+- the modulus chain: SEAL takes the primes from the application. The data primes are chosen from the top
+  level down, each the free prime (= 1 mod 2N) nearest to the scale of its level, and the scale of the level
+  below is Delta_{l-1} = Delta_l^2 / q_l. Every ciphertext at level l has exactly the scale Delta_l, as with
+  OpenFHE's FLEXIBLEAUTO, and the scales stay within 1e-4 bits of 2^scale.
+- level and scale alignment: an operand at a higher level is brought down by dropping primes and one
+  multiplication by 1 at a chosen scale, which the depth analysis already counts.
+- polynomials: SEAL has no polynomial evaluator, so `Backend` implements baby-step giant-step evaluation of
+  Chebyshev and power series (depth ceil(log2(d + 1)) + 1, plus one level for the map of [lo, hi] onto [-1, 1]).
+  The simulation can run the same algorithms, and the tests compare them with direct evaluation.
+- fewer slots than N/2: the vector is repeated to fill SEAL's N/2 slots, so rotations act modulo the batch
+  size, as with OpenFHE's sparse packing.
+- constants that encode to zero at a level (|c| * Delta_l < 1/2) are replaced by a factor of a few units in the
+  last place, because SEAL refuses exactly-zero ciphertexts.
+
+SEAL supports the classical security levels only, rings up to 2^15 (about 20 levels of 40 bits), one thread and
+no bootstrapping; a model that needs more fails at `compile` with a message that suggests OpenFHE.
+
+The Chebyshev coefficients are computed by ckksml with the formula OpenFHE uses (they agree to 1e-15), and the
+sign polynomials are designed against a fixed copy of OpenFHE's depth table, so a model compiles to the same
+program whichever library is installed.
+
+### 2.4 Packing
 
 - Feature-major: one ciphertext per input feature, one sample per slot. Linear layers are weighted
   sums of ciphertexts and need no rotation keys.

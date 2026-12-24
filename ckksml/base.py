@@ -11,7 +11,7 @@ Life cycle:
 What happens in ``predict(..., fhe="execute")`` (``_fhe_run``):
 
     client:  clip inputs to the calibrated box -> pack into slot vectors -> encrypt
-    server:  program.forward(OpenFHEBackend, ciphertexts)          (only evaluation keys needed)
+    server:  program.forward(the library's evaluator, ciphertexts)  (only evaluation keys needed)
     client:  decrypt -> unpack -> clear post-processing (only what is NOT done in FHE)
 
 Each model provides a ``CKKSProgram`` (see ``program.py``) describing packing, the
@@ -33,8 +33,9 @@ from sklearn.utils import get_tags
 from sklearn.utils.metaestimators import available_if
 from sklearn.utils.validation import check_is_fitted
 
-from .ckks.backend import DepthTracker, NumpyBackend, OpenFHEBackend, Tracked
+from .ckks.backend import DepthTracker, NumpyBackend, Tracked
 from .ckks.context import CKKSContext
+from .ckks.libraries import get_library
 from .ckks.params import CKKSParams
 from .common.exceptions import NotCompiledError
 from .common.fhe_mode import FheMode
@@ -167,7 +168,7 @@ class CKKSCircuit:
 
 
 def strip_caches(program):
-    """A shallow copy of ``program`` without its per-context caches (OpenFHE plaintexts)."""
+    """A shallow copy of ``program`` without its per-context caches (encoded plaintexts)."""
     p = copy.copy(program)
     for attr in ("_chunk_cache", "_cache"):
         if hasattr(p, attr):
@@ -406,7 +407,7 @@ class BaseCKKSEstimator(BaseEstimator):
         self.__dict__.pop("program_", None)
 
     def __getstate__(self):
-        """Pickling (joblib, pickle) keeps the compiled program but not the OpenFHE context and keys,
+        """Pickling (joblib, pickle) keeps the compiled program but not the CKKS context and keys,
         which cannot be serialized; the context is rebuilt, with new keys, at the first encrypted run."""
         state = dict(super().__getstate__())
         if state.get("fhe_circuit_") is not None:
@@ -514,11 +515,15 @@ class BaseCKKSEstimator(BaseEstimator):
     def _build_circuit(self, program) -> CKKSCircuit:
         """Exact depth by dry run, crypto context, then the rotation keys the program needs."""
         params = self._ckks_params()
+        library = get_library(params.backend)
+        library.check_params(params)
+        table = library.depth_table(params)
 
-        probe = DepthTracker(slots=1 << 15, technique=params.scaling_technique)
+        probe = DepthTracker(slots=1 << 15, technique=params.scaling_technique, table=table, generic=table is None)
         self._trace(program, probe)
         ctx = CKKSContext(params, probe.max_depth, max_abs_value=program.value_bound())
-        tracker = DepthTracker(slots=ctx.slots, technique=params.scaling_technique)
+        tracker = DepthTracker(slots=ctx.slots, technique=params.scaling_technique, table=table,
+                               generic=table is None)
         self._trace(program, tracker)
         if tracker.max_depth != probe.max_depth:
             raise RuntimeError("program depth depends on the slot count; this is a bug in the program")
@@ -534,7 +539,7 @@ class BaseCKKSEstimator(BaseEstimator):
                 program.forward(backend, [Tracked(0) for _ in range(layout.n_inputs(g))], layout, g)
 
     def keygen(self, force: bool = False):
-        """Generate the OpenFHE keys now instead of at the first ``fhe="execute"`` call.
+        """Generate the CKKS keys now instead of at the first ``fhe="execute"`` call.
 
         Key generation takes from a fraction of a second for linear models to tens of seconds for large
         trees; calling it ahead keeps that time out of the first prediction. ``force=True`` generates new
@@ -571,7 +576,7 @@ class BaseCKKSEstimator(BaseEstimator):
         layout = program.layout(ctx.slots, n_samples=len(X))
         timings = {"encrypt": 0.0, "server": 0.0, "decrypt": 0.0}
         outs_per_group = []
-        backend = NumpyBackend(ctx.slots) if fhe == FheMode.SIMULATE else OpenFHEBackend(ctx)
+        backend = NumpyBackend(ctx.slots) if fhe == FheMode.SIMULATE else ctx.evaluator()
         for g, vectors in enumerate(layout.pack(X)):
             if fhe == FheMode.SIMULATE:
                 outs_per_group.append(program.forward(backend, vectors, layout, g))

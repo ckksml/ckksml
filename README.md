@@ -25,7 +25,8 @@ Encrypted inference for scikit-learn, XGBoost and PyTorch models with the CKKS h
 
 ckksml evaluates trained models on encrypted data. The client encrypts its samples, the server computes the
 predictions on the ciphertexts, and only the client can decrypt the result. The cryptography comes from
-[OpenFHE](https://github.com/openfheorg/openfhe-development).
+[OpenFHE](https://github.com/openfheorg/openfhe-development) or
+[Microsoft SEAL](https://github.com/microsoft/SEAL).
 
 Every ckksml model is a scikit-learn estimator with the class name and the parameters of the model it wraps.
 Encryption adds a `compile` step and an `fhe` argument to the prediction methods, and ckksml chooses the
@@ -140,6 +141,30 @@ Supported versions are numpy 2.3 or later, scikit-learn 1.7 or later, XGBoost 3.
 and skorch 1.1 or later: the releases of the last two years, as in
 [SPEC 0](https://scientific-python.org/specs/spec-0000/). The CI tests the oldest of these and the latest releases
 every week.
+
+### CKKS backends
+
+ckksml runs the same compiled program on two CKKS libraries:
+
+| Backend | Package | Platforms | Notes |
+|---|---|---|---|
+| `openfhe` (default) | `openfhe` | Linux x86-64 (PyPI), any system with Docker | All models; rings up to 2^17 |
+| `seal` | `seal-python`, or `pip install "ckksml[seal]"` | Linux x86-64, macOS on Apple silicon, Windows | Rings up to 2^15 (about 20 levels of 40 bits), one thread |
+
+ckksml uses the first backend that is installed, in the order above. To choose one, pass it in the parameters or
+set `CKKSML_BACKEND`:
+
+```python
+from ckksml import CKKSParams
+from ckksml.sklearn import LogisticRegression
+
+model = LogisticRegression(ckks_params=CKKSParams(backend="seal"))
+```
+
+The program, its depth and its polynomial approximations are the same on both backends, so a model gives the
+same simulated predictions whichever library executes it. SEAL has no bootstrapping and its largest secure ring
+is 2^15: a model that needs more levels fails at `compile` with a message that suggests OpenFHE. A deployment
+records its backend, and the client and the server must use the same one.
 
 ## Supported models
 

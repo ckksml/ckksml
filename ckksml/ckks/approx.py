@@ -5,8 +5,9 @@ ReLU, sign, 1/x, ...) is replaced by a polynomial that is accurate on a known in
 
 Two families are provided:
 
-* ``ChebyshevApprox`` - one Chebyshev interpolant of degree d on [lo, hi], evaluated in OpenFHE with
-  the Paterson-Stockmeyer algorithm (``EvalChebyshevSeries``). Its multiplicative depth only grows
+* ``ChebyshevApprox`` - one Chebyshev interpolant of degree d on [lo, hi], evaluated with the
+  Paterson-Stockmeyer algorithm (OpenFHE's ``EvalChebyshevSeries``, or the baby-step giant-step evaluation
+  of ``Backend`` on libraries without one). Its multiplicative depth only grows
   with ceil(log2(d)), so for each depth there is a *largest* degree that costs nothing more
   (``DEPTH_OPTIMAL_DEGREES``); ``ChebyshevApprox.fit(..., tol=...)`` picks the smallest such degree
   meeting the requested accuracy.
@@ -17,19 +18,16 @@ Two families are provided:
   reaches error 2^-beta for |x| >= 2^-alpha with depth O(log alpha + log beta). The iteration counts
   are chosen by exact numerical simulation for the required (eps, tolerance).
 
-The multiplicative depth of each primitive is *measured* on the installed OpenFHE (tiny insecure
-context, once per process) instead of being hard-coded, so the compiler's depth accounting is exact
-for the running library version and scaling technique.
+The compiler measures the multiplicative depth of each primitive on the library that runs the model
+(``ckksml.ckks.libraries``), so its depth accounting is exact for the running library version and
+scaling technique. This module does not depend on any CKKS library.
 """
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from functools import cache
 
 import numpy as np
 from numpy.polynomial import chebyshev as npcheb
-
-from .._openfhe import openfhe as o
 
 # largest Chebyshev degree for each Paterson-Stockmeyer depth (OpenFHE FUNCTION_EVALUATION.md)
 DEPTH_OPTIMAL_DEGREES = (5, 13, 27, 59, 119, 247, 495, 1007, 2031)
@@ -110,92 +108,55 @@ def get_function(name: str) -> Callable[[np.ndarray], np.ndarray]:
 
 
 # ---------------------------------------------------------------------------------------------
-# Empirical depth table (measured once on the installed OpenFHE)
+# Depth of the polynomial primitives
 # ---------------------------------------------------------------------------------------------
 
-
-def _probe_context(scaling_technique):
-    p = o.CCParamsCKKSRNS()
-    p.SetSecurityLevel(o.SecurityLevel.HEStd_NotSet)
-    p.SetRingDim(1 << 11)
-    p.SetMultiplicativeDepth(12)  # each primitive is measured alone: it never needs more than ~9
-    p.SetScalingModSize(40)
-    p.SetFirstModSize(60)
-    p.SetScalingTechnique(scaling_technique)
-    cc = o.GenCryptoContext(p)
-    for f in (o.PKESchemeFeature.PKE, o.PKESchemeFeature.KEYSWITCH, o.PKESchemeFeature.LEVELEDSHE,
-              o.PKESchemeFeature.ADVANCEDSHE):
-        cc.Enable(f)
-    kp = cc.KeyGen()
-    cc.EvalMultKeyGen(kp.secretKey)
-    return cc, kp
+#: Depths measured on OpenFHE 1.6 with FLEXIBLEAUTO (``OpenFHELibrary.depth_table``). ``SignApprox.design`` compares
+#: designs with it, so that the programs ckksml builds do not depend on the library installed; the compiler
+#: measures the depth of the program on the library that runs it.
+REFERENCE_DEPTH_TABLE: dict[str, object] = {
+    "offset": 0,
+    "cheb": {5: 4, 13: 5, 27: 6, 59: 7, 119: 8},
+    "poly": {1: 1, 2: 2, 3: 3, 4: 3, 5: 3, 6: 4, 7: 4, 8: 4, 9: 4, 10: 4, 11: 4, 12: 4, 13: 4, 14: 5, 15: 5},
+    "cheb_unit": {1: 1, 2: 2, 3: 3, 4: 3, 5: 3, 6: 4, 7: 4, 8: 4, 9: 4, 10: 4, 11: 4, 12: 4, 13: 4, 14: 5, 15: 5},
+}
 
 
-def _need(ct) -> int:
-    """Levels consumed so far (includes a pending lazy rescale under FLEXIBLEAUTO)."""
-    return ct.GetLevel() + ct.GetNoiseScaleDeg() - 1
+def chebyshev_coefficients(f: Callable[[float], float], lo: float, hi: float, degree: int) -> list[float]:
+    """Chebyshev interpolant of ``f`` on [lo, hi] at the degree + 1 Chebyshev nodes, in OpenFHE's convention
+    (f ~ c0/2 + sum c_k T_k): the formula of OpenFHE's ``EvalChebyshevCoefficients``."""
+    if degree < 1:
+        raise ValueError("The degree of a Chebyshev approximation must be at least 1")
+    n = int(degree) + 1
+    half_width, mid = 0.5 * (hi - lo), 0.5 * (hi + lo)
+    step = np.pi / n
+    nodes = np.arange(n) + 0.5
+    values = np.array([f(float(v)) for v in np.cos(step * nodes) * half_width + mid], dtype=np.float64)
+    basis = np.cos((step * np.arange(n))[:, None] * nodes[None, :])
+    return [float(c) for c in (basis @ values) * (2.0 / n)]
 
 
-def _cache_file(technique: str) -> str:
-    import os
+def _table(technique) -> dict[str, object]:
+    """A depth table: given (dict), the reference one (None), or measured on OpenFHE for a scaling technique."""
+    if isinstance(technique, dict):
+        return technique
+    if technique is None:
+        return REFERENCE_DEPTH_TABLE
+    return depth_table(technique)
 
-    from .._openfhe import DISTRIBUTION
 
-    v = getattr(o, "__version__", "unknown")
-    base = os.environ.get("CKKSML_CACHE", os.path.join(os.path.expanduser("~"), ".cache", "ckksml"))
-    return os.path.join(base, f"depth_table_{DISTRIBUTION}-{v}_{technique}.json")
-
-
-@cache
 def depth_table(scaling_technique_name: str = "FLEXIBLEAUTO") -> dict[str, object]:
-    """Measure the depth of every primitive used by the compiler, for one scaling technique.
+    """Depths of the polynomial primitives measured on the installed OpenFHE for one scaling technique
+    (``OpenFHELibrary.depth_table``)."""
+    from .libraries import get_library
 
-    Measured once per (OpenFHE version, technique) on a tiny insecure context and cached on disk
-    (``~/.cache/ckksml``). Chebyshev depths are measured up to degree 119 (the table is +1 level per
-    doubling of the degree, which ``cheb_depth`` extrapolates).
-    """
-    import json
-    import os
-
-    path = _cache_file(scaling_technique_name)
-    if os.path.exists(path):
-        with open(path) as fh:
-            d = json.load(fh)
-        if "cheb_unit" in d:          # a table without it is measured again
-            return {"offset": d["offset"], "cheb": {int(k): v for k, v in d["cheb"].items()},
-                    "poly": {int(k): v for k, v in d["poly"].items()},
-                    "cheb_unit": {int(k): v for k, v in d["cheb_unit"].items()}}
-
-    from .params import SCALING_TECHNIQUES
-
-    cc, kp = _probe_context(SCALING_TECHNIQUES[scaling_technique_name])
-    x = np.linspace(-0.9, 0.9, cc.GetRingDimension() // 2)
-    ct = cc.Encrypt(kp.publicKey, cc.MakeCKKSPackedPlaintext(x))
-    offset = _need(cc.EvalMult(ct, 0.5)) - 1  # 1 for FLEXIBLEAUTOEXT, 0 otherwise
-    cheb = {}
-    for d in DEPTH_OPTIMAL_DEGREES[:5]:
-        coeffs = o.EvalChebyshevCoefficients(np.tanh, -1.0, 2.0, d)  # non-symmetric: includes affine map
-        cheb[d] = _need(cc.EvalChebyshevSeries(ct, coeffs, -1.0, 2.0)) - offset
-    poly = {}
-    for d in range(1, 16):
-        coeffs = [0.0] + [0.1] * d
-        poly[d] = _need(cc.EvalPoly(ct, coeffs)) - offset
-    cheb_unit = {}                    # Chebyshev series on [-1, 1] (no affine map): composite sign stages
-    for d in range(1, 16):
-        coeffs = [0.1] * (d + 1)
-        cheb_unit[d] = _need(cc.EvalChebyshevSeries(ct, coeffs, -1.0, 1.0)) - offset
-    table = {"offset": offset, "cheb": cheb, "poly": poly, "cheb_unit": cheb_unit}
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as fh:
-            json.dump(table, fh)
-    except OSError:
-        pass
-    return table
+    return get_library("openfhe").measured_depth_table(scaling_technique_name)
 
 
-def cheb_depth(degree: int, technique: str = "FLEXIBLEAUTO") -> int:
-    table = depth_table(technique)["cheb"]
+def cheb_depth(degree: int, technique="FLEXIBLEAUTO") -> int:
+    """Depth of a Chebyshev series of ``degree`` on [lo, hi] (``technique``: an OpenFHE scaling technique, a depth
+    table, or None for ``REFERENCE_DEPTH_TABLE``)."""
+    table = _table(technique)["cheb"]
     for d in sorted(table):
         if degree <= d:
             return table[d]
@@ -208,16 +169,16 @@ def cheb_depth(degree: int, technique: str = "FLEXIBLEAUTO") -> int:
     return table[top] + len(seq) + int(np.ceil(np.log2((degree + 1) / (seq[-1] + 1))))
 
 
-def poly_depth(degree: int, technique: str = "FLEXIBLEAUTO") -> int:
-    table = depth_table(technique)["poly"]
+def poly_depth(degree: int, technique="FLEXIBLEAUTO") -> int:
+    table = _table(technique)["poly"]
     if degree in table:
         return table[degree]
     return table[max(table)] + int(np.ceil(np.log2((degree + 1) / (max(table) + 1))))
 
 
-def cheb_unit_depth(degree: int, technique: str = "FLEXIBLEAUTO") -> int:
+def cheb_unit_depth(degree: int, technique="FLEXIBLEAUTO") -> int:
     """Depth of a Chebyshev series on [-1, 1] (``Backend.cheb_unit``)."""
-    table = depth_table(technique)["cheb_unit"]
+    table = _table(technique)["cheb_unit"]
     if degree in table:
         return table[degree]
     return table[max(table)] + int(np.ceil(np.log2((degree + 1) / (max(table) + 1))))
@@ -277,15 +238,14 @@ class ChebyshevApprox:
     @classmethod
     def _make(cls, name, f, lo, hi, degree):
         # f may return an array of one value (numpy >= 2.5 refuses float() on it)
-        coeffs = list(o.EvalChebyshevCoefficients(lambda v: float(np.asarray(f(np.float64(v))).reshape(-1)[0]), lo, hi,
-                                                  degree))
+        coeffs = chebyshev_coefficients(lambda v: float(np.asarray(f(np.float64(v))).reshape(-1)[0]), lo, hi, degree)
         approx = cls(name=name, lo=lo, hi=hi, degree=degree, coeffs=coeffs)
         grid = np.linspace(lo, hi, 8001)
         approx.max_error = float(np.max(np.abs(approx(grid) - f(grid))))
         return approx
 
     def __call__(self, x: np.ndarray) -> np.ndarray:
-        """Evaluate the interpolant in the clear (numpy) - identical to what EvalChebyshevSeries computes."""
+        """Evaluate the interpolant in the clear (numpy): what the encrypted evaluation computes, without noise."""
         x = np.asarray(x, dtype=np.float64)
         t = (2.0 * x - (self.lo + self.hi)) / (self.hi - self.lo)
         c = np.array(self.coeffs, dtype=np.float64)
@@ -374,10 +334,11 @@ class SignApprox:
         return (self.d_g + self.d_f) * cheb_unit_depth(2 * self.n + 1, technique)
 
     @classmethod
-    def design(cls, eps: float, tol: float = 1e-3, technique: str = "FLEXIBLEAUTO", max_iter: int = 16) -> "SignApprox":
+    def design(cls, eps: float, tol: float = 1e-3, technique=None, max_iter: int = 16) -> "SignApprox":
         """Smallest-depth (n, d_g, d_f) with max_{eps<=|x|<=1} |p(x) - sign(x)| <= tol, by simulation.
 
-        The error is evaluated on a dense log-spaced grid over [eps, 1] (p is odd, so x>0 suffices).
+        The error is evaluated on a dense log-spaced grid over [eps, 1] (p is odd, so x>0 suffices). Depths are
+        compared with ``REFERENCE_DEPTH_TABLE`` unless ``technique`` names another table (see ``cheb_depth``).
         """
         if not 0 < eps < 1:
             raise ValueError("eps must be in (0, 1)")

@@ -33,43 +33,17 @@ import json
 import os
 import pickle
 import struct
-import tempfile
 import zipfile
 from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
 
-from ._openfhe import openfhe as o
 from .base import strip_caches
-from .ckks.backend import OpenFHEBackend
+from .ckks.libraries import get_library
 from .common.utils import to_numpy_2d
 
 MAGIC = b"CKKSML1\n"
-
-
-# ----------------------------------------------------------------------------- byte helpers
-def _write_bytes(write) -> bytes:
-    with tempfile.TemporaryDirectory() as d:
-        path = os.path.join(d, "obj.bin")
-        if write(path) is False:
-            raise RuntimeError("OpenFHE serialization failed")
-        return Path(path).read_bytes()
-
-
-def _read_bytes(data: bytes, read):
-    with tempfile.TemporaryDirectory() as d:
-        path = os.path.join(d, "obj.bin")
-        Path(path).write_bytes(data)
-        out = read(path)
-    if isinstance(out, tuple):  # (object, success) in openfhe-python
-        obj, ok = out
-        if not ok:
-            raise RuntimeError("OpenFHE deserialization failed")
-        return obj
-    if out is False:
-        raise RuntimeError("OpenFHE deserialization failed")
-    return out
 
 
 def _pack(header: dict, blobs: Sequence[bytes]) -> bytes:
@@ -115,23 +89,20 @@ def _write_private(path: Path, data: bytes) -> None:
     os.chmod(path, 0o600)
 
 
-def _ct_to_bytes(ct) -> bytes:
-    return _write_bytes(lambda p: o.SerializeToFile(p, ct, o.BINARY))
+def _backend_of(meta: dict) -> str:
+    """The CKKS library of an artifact (artifacts written before ckksml had several libraries are OpenFHE)."""
+    return str(meta.get("backend", "openfhe"))
 
 
-def _ct_from_bytes(b: bytes):
-    return _read_bytes(b, lambda p: o.DeserializeCiphertext(p, o.BINARY))
+def _load_context(meta: dict, data: bytes):
+    return get_library(_backend_of(meta)).load_context(data, int(meta["slots"]))
 
 
-def _cc_from_bytes(b: bytes):
-    return _read_bytes(b, lambda p: o.DeserializeCryptoContext(p, o.BINARY))
-
-
-class _Ctx:
-    """Minimal context object for OpenFHEBackend (server side: no keys)."""
-
-    def __init__(self, cc, slots):
-        self.cc, self.slots = cc, slots
+def _check_backend(header: dict, expected: str, what: str) -> None:
+    got = header.get("backend", "openfhe")
+    if got != expected:
+        raise ValueError(f"These {what} come from the {got} backend, but the model was compiled with {expected}; "
+                         "the client and the server must use the same backend")
 
 
 # ----------------------------------------------------------------------------- developer
@@ -152,9 +123,10 @@ class FHEModelDev:
         m._check_compiled()
         ctx = m.fhe_circuit_.context
         program = strip_caches(m.program_)
-        cc_bytes = _write_bytes(lambda p: o.SerializeToFile(p, ctx.cc, o.BINARY))
+        cc_bytes = ctx.lib.save_context()
         meta = {"model": type(m).__name__, "slots": ctx.slots, "rotations": list(ctx.rotations),
-                "params": ctx.describe(), "library": "ckksml"}
+                "params": ctx.describe(), "library": "ckksml", "backend": ctx.library.name,
+                "backend_version": ctx.library.version()}
         classes = getattr(m.sklearn_model_, "classes_", None)
         self.path_dir.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(self.path_dir / "server.zip", "w", zipfile.ZIP_DEFLATED) as z:
@@ -182,13 +154,20 @@ class FHEModelClient:
 
     def __init__(self, path_dir: str, key_dir: str | None = None):
         with zipfile.ZipFile(Path(path_dir) / "client.zip") as z:
-            self.cc = _cc_from_bytes(z.read("crypto_context.bin"))
+            context = z.read("crypto_context.bin")
             spec = pickle.loads(z.read("client.pkl"))
             self.meta = json.loads(z.read("meta.json"))
+        self.backend = _backend_of(self.meta)
+        self.lib = _load_context(self.meta, context)
         self.program, self.classes = spec["program"], spec["classes"]
         self.slots = int(self.meta["slots"])
         self.key_dir = Path(key_dir) if key_dir else None
         self.keys = None
+
+    @property
+    def cc(self):
+        """The OpenFHE crypto context (OpenFHE backend only)."""
+        return self.lib.cc
 
     def generate_private_and_evaluation_keys(self, force: bool = False):
         """Create the key pair and the evaluation keys, or load them from ``key_dir``."""
@@ -196,27 +175,19 @@ class FHEModelClient:
             return
         sk_path = self.key_dir / "secret_key.bin" if self.key_dir else None
         if sk_path is not None and sk_path.exists() and not force:
-            sk = _read_bytes(sk_path.read_bytes(), lambda p: o.DeserializePrivateKey(p, o.BINARY))
-            pk = _read_bytes((self.key_dir / "public_key.bin").read_bytes(),
-                             lambda p: o.DeserializePublicKey(p, o.BINARY))
-            self.keys = (pk, sk)
+            self.lib.load_keys((self.key_dir / "public_key.bin").read_bytes(), sk_path.read_bytes())
+            self.keys = (self.lib.public_key, self.lib.secret_key)
             self._eval_keys = (self.key_dir / "evaluation_keys.bin").read_bytes()
             return
-        kp = self.cc.KeyGen()
-        self.cc.EvalMultKeyGen(kp.secretKey)
-        if self.meta["rotations"]:
-            self.cc.EvalAtIndexKeyGen(kp.secretKey, self.meta["rotations"])
-        self.keys = (kp.publicKey, kp.secretKey)
-        blobs = [_write_bytes(lambda p: self.cc.SerializeEvalMultKey(p, o.BINARY))]
-        if self.meta["rotations"]:
-            blobs.append(_write_bytes(lambda p: self.cc.SerializeEvalAutomorphismKey(p, o.BINARY)))
-        self._eval_keys = _pack({"kind": "evaluation_keys", "rotations": bool(self.meta["rotations"])}, blobs)
+        self.lib.keygen(self.meta["rotations"])
+        self.keys = (self.lib.public_key, self.lib.secret_key)
+        blobs = self.lib.save_evaluation_keys()
+        self._eval_keys = _pack({"kind": "evaluation_keys", "rotations": bool(self.meta["rotations"]),
+                                 "backend": self.backend}, blobs)
         if self.key_dir is not None:
             self.key_dir.mkdir(parents=True, exist_ok=True)
-            _write_private(self.key_dir / "secret_key.bin",
-                           _write_bytes(lambda p: o.SerializeToFile(p, kp.secretKey, o.BINARY)))
-            (self.key_dir / "public_key.bin").write_bytes(
-                _write_bytes(lambda p: o.SerializeToFile(p, kp.publicKey, o.BINARY)))
+            _write_private(self.key_dir / "secret_key.bin", self.lib.save_secret_key())
+            (self.key_dir / "public_key.bin").write_bytes(self.lib.save_public_key())
             (self.key_dir / "evaluation_keys.bin").write_bytes(self._eval_keys)
 
     def get_serialized_evaluation_keys(self) -> bytes:
@@ -233,23 +204,21 @@ class FHEModelClient:
         for vecs in layout.pack(X):
             sizes.append(len(vecs))
             for v in vecs:
-                pt = self.cc.MakeCKKSPackedPlaintext(np.ascontiguousarray(v, dtype=np.float64))
-                blobs.append(_ct_to_bytes(self.cc.Encrypt(self.keys[0], pt)))
-        return _pack({"kind": "input", "n": len(X), "group_sizes": sizes}, blobs)
+                blobs.append(self.lib.save_ciphertext(self.lib.encrypt(np.ascontiguousarray(v, dtype=np.float64))))
+        return _pack({"kind": "input", "n": len(X), "group_sizes": sizes, "backend": self.backend}, blobs)
 
     def deserialize_decrypt(self, serialized_result: bytes) -> np.ndarray:
         """Raw FHE outputs (before the clear post-processing), shape (n, n_outputs)."""
         self.generate_private_and_evaluation_keys()
         header, blobs = _unpack(serialized_result)
+        _check_backend(header, self.backend, "results")
         n = int(header["n"])
         layout = self.program.layout(self.slots, n_samples=n)
         groups, k = [], 0
         for size in header["group_sizes"]:
             outs = []
             for b in blobs[k:k + size]:
-                pt = self.cc.Decrypt(_ct_from_bytes(b), self.keys[1])
-                pt.SetLength(self.slots)
-                outs.append(np.asarray(pt.GetRealPackedValue(), dtype=np.float64))
+                outs.append(self.lib.decrypt(self.lib.load_ciphertext(b), self.slots))
             groups.append(outs)
             k += size
         return layout.unpack(groups, n)
@@ -267,18 +236,6 @@ class FHEModelClient:
 
 
 # ----------------------------------------------------------------------------- server
-def _load_eval_key(blob: bytes, read):
-    """OpenFHE stores evaluation keys in a process-wide map keyed by the secret key's tag and refuses
-    to insert a second vector for a tag already present. That only happens when keys of the *same*
-    secret key were already loaded in this process (e.g. client and server in one process), in
-    which case they are identical and can be reused."""
-    try:
-        _read_bytes(blob, read)
-    except RuntimeError as e:
-        if "key vector for the given keyTag" not in str(e) and "already" not in str(e):
-            raise
-
-
 class FHEModelServer:
     """Server: evaluates the model on encrypted inputs with the client's public evaluation keys.
 
@@ -288,11 +245,18 @@ class FHEModelServer:
 
     def __init__(self, path_dir: str):
         with zipfile.ZipFile(Path(path_dir) / "server.zip") as z:
-            self.cc = _cc_from_bytes(z.read("crypto_context.bin"))
+            context = z.read("crypto_context.bin")
             self.program = pickle.loads(z.read("program.pkl"))
             self.meta = json.loads(z.read("meta.json"))
+        self.backend = _backend_of(self.meta)
+        self.lib = _load_context(self.meta, context)
         self.slots = int(self.meta["slots"])
         self._loaded_keys = None
+
+    @property
+    def cc(self):
+        """The OpenFHE crypto context (OpenFHE backend only)."""
+        return self.lib.cc
 
     def load_evaluation_keys(self, serialized_evaluation_keys: bytes):
         """Load a client's evaluation keys; ``run`` calls it and skips keys already loaded."""
@@ -301,9 +265,10 @@ class FHEModelServer:
         header, blobs = _unpack(serialized_evaluation_keys)
         if header.get("kind") != "evaluation_keys":
             raise ValueError("Not an evaluation-key payload")
-        _load_eval_key(blobs[0], lambda p: self.cc.DeserializeEvalMultKey(p, o.BINARY))
-        if header.get("rotations"):
-            _load_eval_key(blobs[1], lambda p: self.cc.DeserializeEvalAutomorphismKey(p, o.BINARY))
+        _check_backend(header, self.backend, "evaluation keys")
+        if not blobs or (header.get("rotations") and len(blobs) < 2):
+            raise ValueError("Malformed evaluation-key payload")
+        self.lib.load_evaluation_keys(blobs if header.get("rotations") else blobs[:1])
         self._loaded_keys = serialized_evaluation_keys
 
     def run(self, serialized_encrypted_data: bytes, serialized_evaluation_keys: bytes) -> bytes:
@@ -312,22 +277,23 @@ class FHEModelServer:
         header, blobs = _unpack(serialized_encrypted_data)
         if header.get("kind") != "input":
             raise ValueError("Not an encrypted-input payload")
+        _check_backend(header, self.backend, "encrypted inputs")
         sizes = header.get("group_sizes")
         if (not isinstance(sizes, list) or not all(isinstance(s, int) and s >= 0 for s in sizes)
                 or sum(sizes) != len(blobs) or not isinstance(header.get("n"), int) or header["n"] < 1):
             raise ValueError("Malformed encrypted-input payload")
         n = int(header["n"])
         layout = self.program.layout(self.slots, n_samples=n)
-        backend = OpenFHEBackend(_Ctx(self.cc, self.slots))
+        backend = self.lib.evaluator()
         out_blobs: list[bytes] = []
         out_sizes = []
         k = 0
         for g, size in enumerate(header["group_sizes"]):
             if size != layout.n_inputs(g):
                 raise ValueError("Input does not match the model's packing layout")
-            cts = [_ct_from_bytes(b) for b in blobs[k:k + size]]
+            cts = [self.lib.load_ciphertext(b) for b in blobs[k:k + size]]
             k += size
             outs = self.program.forward(backend, cts, layout, g)
             out_sizes.append(len(outs))
-            out_blobs.extend(_ct_to_bytes(c) for c in outs)
-        return _pack({"kind": "output", "n": n, "group_sizes": out_sizes}, out_blobs)
+            out_blobs.extend(self.lib.save_ciphertext(c) for c in outs)
+        return _pack({"kind": "output", "n": n, "group_sizes": out_sizes, "backend": self.backend}, out_blobs)

@@ -1,4 +1,4 @@
-"""ckksml: encrypted inference with the CKKS scheme (OpenFHE).
+"""ckksml: encrypted inference with the CKKS scheme (OpenFHE or Microsoft SEAL).
 
 One module per library: ``ckksml.sklearn`` (scikit-learn estimators), ``ckksml.xgboost`` (XGBoost) and
 ``ckksml.torch`` (PyTorch networks).

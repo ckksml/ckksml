@@ -104,3 +104,39 @@ jobs:
             echo "::endgroup::"
           done
           exit $status
+
+  seal:
+    # The Microsoft SEAL backend on the systems where seal-python has wheels and openfhe has none (macOS,
+    # Windows), and on Linux next to OpenFHE, where ckksml is asked for SEAL through CKKSML_BACKEND.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    name: seal backend (${{ matrix.os }})
+    env:
+      CKKSML_BACKEND: seal
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[seal,torch,test]"
+          pip freeze
+      - name: Tests
+        shell: bash
+        run: |
+          status=0
+          for f in tests/test_backends.py tests/test_deployment.py tests/test_linear.py tests/test_trees.py \
+                   tests/test_nn.py tests/test_usability.py; do
+            echo "::group::$f"
+            rc=0
+            python -m pytest -q -p no:cacheprovider "$f" || rc=$?
+            if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then status=1; echo "::error::$f failed"; fi
+            echo "::endgroup::"
+          done
+          exit $status

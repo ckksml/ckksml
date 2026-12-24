@@ -34,6 +34,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Microsoft SEAL, a second CKKS backend with wheels for Linux x86-64, macOS (Apple silicon) and Windows
+seal = ["seal-python>=4.4"]
 xgboost = ["xgboost>=3.0"]
 torch = ["torch>=2.6", "skorch>=1.1"]
 test = ["pytest", "pandas"]

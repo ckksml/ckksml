@@ -1,7 +1,8 @@
 """User-facing CKKS configuration.
 
-Every knob of the OpenFHE CKKS context is exposed. Anything left to ``None`` / ``"auto"`` is chosen
-by the compiler:
+The parameters are those of OpenFHE's CKKS context, the most complete library; ``backend`` picks the library that
+runs the model (see ``ckksml.ckks.libraries``), and each library refuses the values it does not support. Anything
+left to ``None`` / ``"auto"`` is chosen by the compiler:
   * ``multiplicative_depth``: measured exactly by a dry run of the model's FHE program;
   * ``scaling_mod_size``: the largest candidate that still yields the smallest secure ring;
   * ``ring_dim``: the smallest ring dimension meeting ``security_level`` for that modulus chain.
@@ -10,37 +11,24 @@ by the compiler:
 from dataclasses import asdict, dataclass, field
 from typing import Any, Union
 
-from .._openfhe import openfhe as o
+SECURITY_LEVELS = (
+    "128_classic", "192_classic", "256_classic", "128_quantum", "192_quantum", "256_quantum",
+    "none",  # INSECURE: only for unit tests / debugging; requires an explicit ring_dim
+)
 
-SECURITY_LEVELS = {
-    "128_classic": o.SecurityLevel.HEStd_128_classic,
-    "192_classic": o.SecurityLevel.HEStd_192_classic,
-    "256_classic": o.SecurityLevel.HEStd_256_classic,
-    "128_quantum": o.SecurityLevel.HEStd_128_quantum,
-    "192_quantum": o.SecurityLevel.HEStd_192_quantum,
-    "256_quantum": o.SecurityLevel.HEStd_256_quantum,
-    # INSECURE: only for unit tests / debugging; requires an explicit ring_dim
-    "none": o.SecurityLevel.HEStd_NotSet,
-}
+SCALING_TECHNIQUES = ("FLEXIBLEAUTO", "FLEXIBLEAUTOEXT", "FIXEDAUTO")
 
-SCALING_TECHNIQUES = {
-    "FLEXIBLEAUTO": o.ScalingTechnique.FLEXIBLEAUTO,
-    "FLEXIBLEAUTOEXT": o.ScalingTechnique.FLEXIBLEAUTOEXT,
-    "FIXEDAUTO": o.ScalingTechnique.FIXEDAUTO,
-}
+KEY_SWITCH_TECHNIQUES = ("HYBRID", "BV")
 
-KEY_SWITCH_TECHNIQUES = {"HYBRID": o.KeySwitchTechnique.HYBRID, "BV": o.KeySwitchTechnique.BV}
+SECRET_KEY_DISTS = ("UNIFORM_TERNARY", "SPARSE_TERNARY", "GAUSSIAN")
 
-SECRET_KEY_DISTS = {
-    "UNIFORM_TERNARY": o.SecretKeyDist.UNIFORM_TERNARY,
-    "SPARSE_TERNARY": o.SecretKeyDist.SPARSE_TERNARY,
-    "GAUSSIAN": o.SecretKeyDist.GAUSSIAN,
-}
+#: names accepted by ``CKKSParams.backend`` (the registry lives in ``ckksml.ckks.libraries``)
+BACKEND_NAMES = ("openfhe", "seal")
 
 
 @dataclass
 class CKKSParams:
-    """CKKS cryptographic parameters (OpenFHE ``CCParamsCKKSRNS``).
+    """CKKS cryptographic parameters.
 
     Args:
         security_level: one of ``SECURITY_LEVELS`` (HE standard). ``"none"`` is insecure (tests).
@@ -49,17 +37,22 @@ class CKKSParams:
             ``scale_candidates`` (descending) and keeps the largest one giving the smallest N.
         scale_candidates: candidate scales for ``"auto"``. Larger = more precision, more modulus.
         first_mod_size: bits of the first prime q0 (decryption precision headroom).
-        scaling_technique: OpenFHE rescaling strategy (FLEXIBLEAUTO is the precise default).
-        key_switch_technique: HYBRID (default, best for depth > ~5) or BV.
+        scaling_technique: OpenFHE rescaling strategy (FLEXIBLEAUTO is the precise default). SEAL always works
+            like FLEXIBLEAUTO (exact scale of each level).
+        key_switch_technique: HYBRID (default, best for depth > ~5) or BV (OpenFHE only).
         num_large_digits: dnum for HYBRID key switching (``None`` = OpenFHE default). Smaller
-            dnum = smaller keys/faster key switching but a larger auxiliary modulus P.
-        secret_key_dist: secret key distribution.
+            dnum = smaller keys/faster key switching but a larger auxiliary modulus P. OpenFHE only.
+        secret_key_dist: secret key distribution (SEAL: UNIFORM_TERNARY only).
         multiplicative_depth: ``None`` = exact depth measured by a dry run of the program.
         depth_margin: extra levels on top of the measured depth (safety margin, default 0).
         batch_size: number of slots used (``None`` = N/2, all slots).
         n_threads: OpenMP threads for OpenFHE. ``None`` = OpenFHE's default in ckksml, 1 thread, set
             with OMP_NUM_THREADS while OpenFHE loads (19-30x faster than OpenFHE's all-threads default
-            on the dev machine; see ckksml/_threads.py). An explicit value is applied best-effort.
+            on the dev machine; see ckksml/_threads.py). An explicit value is applied best-effort. SEAL runs on
+            one thread.
+        extra: free-form values kept with the parameters.
+        backend: CKKS library that runs the model: ``"openfhe"`` or ``"seal"``. ``None`` = the ``CKKSML_BACKEND``
+            environment variable, else the first installed library (OpenFHE, then SEAL).
     """
 
     security_level: str = "128_classic"
@@ -76,8 +69,11 @@ class CKKSParams:
     batch_size: int | None = None
     n_threads: int | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    backend: str | None = None
 
     def __post_init__(self):
+        if self.backend is not None and self.backend not in BACKEND_NAMES:
+            raise ValueError(f"backend must be None or one of {list(BACKEND_NAMES)}, got {self.backend!r}")
         if self.security_level not in SECURITY_LEVELS:
             raise ValueError(f"security_level must be one of {list(SECURITY_LEVELS)}")
         if self.security_level == "none" and self.ring_dim is None:
