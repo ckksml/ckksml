@@ -111,7 +111,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        # macOS is left out until GitHub assigns macOS runners to this account (its jobs have stayed queued);
+        # both backends are meant for macos-15 as well.
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     name: lattigo backend (${{ matrix.os }})
@@ -141,11 +143,11 @@ jobs:
           python -c "import ckksml_lattigo; print(ckksml_lattigo.library_path())"
           pip freeze
       - name: Tests
+        # one process per file, as in the tests job
         shell: bash
         run: |
           status=0
-          for f in tests/test_backends.py tests/test_deployment.py tests/test_linear.py tests/test_trees.py \
-                   tests/test_nn.py tests/test_meta.py tests/test_unsupervised.py tests/test_usability.py; do
+          for f in tests/test_*.py; do
             echo "::group::$f"
             rc=0
             python -m pytest -q -p no:cacheprovider "$f" || rc=$?
@@ -155,12 +157,14 @@ jobs:
           exit $status
 
   seal:
-    # The Microsoft SEAL backend on the systems where seal-python has wheels and openfhe has none (macOS,
-    # Windows), and on Linux next to OpenFHE, where ckksml is asked for SEAL through CKKSML_BACKEND.
+    # The Microsoft SEAL backend on Windows, where seal-python has wheels and openfhe has none, and on Linux next
+    # to OpenFHE, where ckksml is asked for SEAL through CKKSML_BACKEND. Tests deeper than SEAL allows are skipped.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        # macOS is left out until GitHub assigns macOS runners to this account (its jobs have stayed queued);
+        # both backends are meant for macos-15 as well.
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     name: seal backend (${{ matrix.os }})
@@ -177,11 +181,11 @@ jobs:
           pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[seal,xgboost,torch,test]"
           pip freeze
       - name: Tests
+        # one process per file, as in the tests job
         shell: bash
         run: |
           status=0
-          for f in tests/test_backends.py tests/test_deployment.py tests/test_linear.py tests/test_trees.py \
-                   tests/test_nn.py tests/test_usability.py; do
+          for f in tests/test_*.py; do
             echo "::group::$f"
             rc=0
             python -m pytest -q -p no:cacheprovider "$f" || rc=$?

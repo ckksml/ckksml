@@ -139,9 +139,13 @@ batches) with two differences:
 - a scalar c multiplies a ciphertext as the integer round(c * Delta_l), which needs no encoding, and a weighted
   sum is one call to the bridge.
 
-Before key generation, ckksml estimates the memory of the evaluation keys (SEAL and Lattigo) and raises a
-`MemoryError` when it exceeds 75% of the physical memory, instead of letting the machine swap
-(`CKKSML_SKIP_MEMORY_CHECK=1` disables the check).
+Memory is bounded in three places. Before key generation, ckksml estimates the memory of the evaluation keys
+(SEAL and Lattigo) and raises a `MemoryError` when it exceeds 75% of the physical memory, instead of letting the
+machine swap (`CKKSML_SKIP_MEMORY_CHECK=1` disables the check). The encoded model constants are cached per level
+in an LRU cache bounded in bytes (`_cache.py`: 1 GiB or 1/16 of the memory, `CKKSML_PLAINTEXT_CACHE_MB`), since a
+plaintext is as large as half a ciphertext. And the bridge sets Go's collector to run at 10% of heap growth
+instead of 100% (`GOGC` overrides it): released ciphertexts are then reclaimed before the heap doubles, which
+halves the peak memory of the deep programs (k-NN: 8.1 GB to 4.4 GB) at the same speed.
 
 The Chebyshev coefficients are computed by ckksml with the formula OpenFHE uses (they agree to 1e-15), and the
 sign polynomials are designed against a fixed copy of OpenFHE's depth table, so a model compiles to the same

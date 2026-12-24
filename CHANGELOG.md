@@ -17,6 +17,10 @@
 - Key generation checks the memory the evaluation keys need (SEAL and Lattigo) and raises a `MemoryError`
   above 75% of the physical memory instead of letting the machine swap; `CKKSML_SKIP_MEMORY_CHECK=1` turns the
   check off.
+- The cache of encoded model constants is bounded in bytes (1 GiB or 1/16 of the memory,
+  `CKKSML_PLAINTEXT_CACHE_MB`) and evicts the least recently used entry, on every backend; it was bounded by a
+  number of entries, which at large rings could reach several gigabytes.
+- The test suite runs on every backend: tests of models deeper than SEAL allows are skipped on SEAL.
 
 ## 0.1.0rc1 (2026-12-17)
 
