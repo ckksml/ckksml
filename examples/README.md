@@ -9,9 +9,10 @@ security.
 | `quickstart.py` | a logistic regression predicting in the clear, in simulation and on ciphertexts | about 15 s |
 | `deployment.py` | model owner, client and server, each with only its own archive and keys | about 10 s |
 | `private_bounds.py` | a decision tree whose calibration box is computed with differential privacy | about 1.5 min |
+| `compare_backends.py` | the same six models on every installed CKKS backend: ring, time, agreement with the simulation | a few minutes; k-NN needs about 10 GiB |
 
 ```bash
 python examples/quickstart.py
 ```
 
-Times were measured on a laptop and include loading OpenFHE.
+Times were measured on a laptop and include loading the CKKS library.
