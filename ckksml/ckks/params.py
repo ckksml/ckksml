@@ -22,8 +22,9 @@ KEY_SWITCH_TECHNIQUES = ("HYBRID", "BV")
 
 SECRET_KEY_DISTS = ("UNIFORM_TERNARY", "SPARSE_TERNARY", "GAUSSIAN")
 
-#: names accepted by ``CKKSParams.backend`` (the registry lives in ``ckksml.ckks.libraries``)
-BACKEND_NAMES = ("openfhe", "seal", "lattigo")
+#: names accepted by ``CKKSParams.backend`` (the registry lives in ``ckksml.ckks.libraries``); "simulation" compiles
+#: for fhe="simulate" only, without a CKKS library
+BACKEND_NAMES = ("openfhe", "seal", "lattigo", "simulation")
 
 
 @dataclass
@@ -54,7 +55,9 @@ class CKKSParams:
         extra: free-form values kept with the parameters.
         backend: CKKS library that runs the model: ``"openfhe"``, ``"lattigo"`` or ``"seal"``. ``None`` = the
             ``CKKSML_BACKEND`` environment variable, else the first installed library, in that order, that can run
-            the model (a model too deep for SEAL runs on Lattigo or OpenFHE when one of them is installed).
+            the model (a model too deep for SEAL runs on Lattigo or OpenFHE when one of them is installed); with no
+            library installed, the model compiles for ``fhe="simulate"`` only. ``"simulation"`` asks for that
+            mode on any system.
     """
 
     security_level: str = "128_classic"

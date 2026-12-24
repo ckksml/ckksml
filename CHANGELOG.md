@@ -38,7 +38,9 @@
 - Python 3.14 is supported (`requires-python = ">=3.12"`; it was `<3.14` because of OpenFHE).
 - Wheels of `ckksml-lattigo` are built for Linux (x86-64, ARM64; manylinux_2_28) and Windows, and tested on clean
   machines without Go; they are not published yet.
-- Where no CKKS library is installed, the error names the system and the options that work on it.
+- Where no CKKS library is installed, models compile for `fhe="simulate"` only, with a warning, and encrypted
+  execution raises an error that names the system and the options that work on it. `CKKSParams(backend=
+  "simulation")` chooses this mode anywhere.
 - `ckksml.show_versions()` and `python -m ckksml` print the system, the versions of ckksml and its dependencies,
   and each CKKS backend: its version and threads, not installed, or why it does not load.
 

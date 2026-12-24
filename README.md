@@ -106,11 +106,12 @@ ensembles need more, and for them the table gives another backend (see [CKKS bac
 | Linux x86-64, Python 3.14 | SEAL | with Lattigo, or the Docker image |
 | Windows 10 and 11 | SEAL | with Lattigo, or OpenFHE in WSL 2 or the Docker image |
 | macOS with Apple silicon | SEAL (not yet tested in CI) | with Lattigo, or the Docker image |
-| macOS with Intel, Linux ARM64 | no CKKS library | with Lattigo, or the Docker image |
+| macOS with Intel, Linux ARM64 | no CKKS library: `fhe="simulate"` only | with Lattigo, or the Docker image |
 
 PyPI's `openfhe` builds are labelled as installable anywhere, so pip cannot pick the Ubuntu 22.04 build by itself:
-name it in the command, as in the table. Where pip brings no CKKS library, ckksml says what to install when a model
-is compiled. `python -m ckksml` prints the system, the package versions and the CKKS backends that load, which is
+name it in the command, as in the table. Where pip brings no CKKS library, models still compile and run with
+`fhe="simulate"`, which computes the encrypted program on unencrypted vectors; `compile` warns, and encrypted
+execution says what to install. `python -m ckksml` prints the system, the package versions and the CKKS backends that load, which is
 also what a bug report needs.
 
 The CI tests OpenFHE on Ubuntu 24.04 with Python 3.12 and 3.13, SEAL on Ubuntu 24.04 with Python 3.14 and on

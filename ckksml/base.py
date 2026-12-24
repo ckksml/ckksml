@@ -37,7 +37,7 @@ from sklearn.utils.validation import check_is_fitted
 
 from .ckks.backend import DepthTracker, NumpyBackend, Tracked
 from .ckks.context import CKKSContext
-from .ckks.libraries import PREFERENCE, available_backends, default_backend, get_library
+from .ckks.libraries import PREFERENCE, SIMULATION, available_backends, get_library
 from .ckks.params import CKKSParams
 from .common.exceptions import NotCompiledError
 from .common.fhe_mode import FheMode
@@ -573,13 +573,20 @@ class BaseCKKSEstimator(BaseEstimator):
         ``CKKSParams(backend=...)`` or ``CKKSML_BACKEND`` names the library. Otherwise the installed libraries are
         tried in the order of ``PREFERENCE`` and the first one that can run the program is used: on a system with
         SEAL and Lattigo, a model deeper than SEAL allows runs on Lattigo, and an OpenFHE package that does not load
-        on this system is passed over. When none can, the error gives the reason of each.
+        on this system is passed over. When none can, the error gives the reason of each. With no library
+        installed, the model is compiled for ``fhe="simulate"`` only, with a warning.
         """
         params = self._ckks_params()
         if params.backend is not None or os.environ.get("CKKSML_BACKEND"):
             return self._build_circuit(program, params)
         installed = set(available_backends())
-        names = [name for name in PREFERENCE if name in installed] or [default_backend()]  # raises without any
+        names = [name for name in PREFERENCE if name in installed]
+        if not names:
+            warnings.warn("No CKKS library is installed, so the model is compiled for fhe='simulate' only; "
+                          "encrypted execution needs one (python -m ckksml shows what is installed, and "
+                          "https://github.com/ckksml/ckksml#platforms how to install one).",
+                          UserWarning, stacklevel=3)
+            return self._build_circuit(program, replace(params, backend=SIMULATION))
         errors: list[tuple[str, Exception]] = []
         for name in names:
             try:

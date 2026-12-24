@@ -96,7 +96,10 @@ encrypts and decrypts, serializes the context, keys and ciphertexts for deployme
 that runs programs on ciphertexts. A model chooses its library with `CKKSParams(backend=...)`; without it, the
 environment variable `CKKSML_BACKEND`, or else the first installed library (OpenFHE, then Lattigo, then SEAL) that can
 run the program: one that is too shallow for it, lacks a parameter or does not load is passed over, and when none
-can run it the error gives the reason of each. A library named by the user is never replaced. Deployment
+can run it the error gives the reason of each. A library named by the user is never replaced. With no library
+installed, `SimulationLibrary` chooses the parameters as Lattigo would (its rings fit every model) and its context
+has a ring dimension and slots but no keys, so `fhe="simulate"` works and anything encrypted raises an ImportError
+that says what to install. Deployment
 files record the backend, and clients and servers refuse payloads from another one.
 
 Libraries were chosen among those that implement CKKS, are used in the research community and are maintained.

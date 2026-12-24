@@ -32,6 +32,10 @@ _REGISTRY = {
     "lattigo": ("ckksml.ckks.libraries.lattigo", "LattigoLibrary", ("ckksml_lattigo",), "CKKSML_LATTIGO_LIBRARY"),
 }
 
+#: compilation and fhe="simulate" without a CKKS library; used when none is installed (see simulation.py)
+SIMULATION = "simulation"
+_SIMULATION_LIBRARY = ("ckksml.ckks.libraries.simulation", "SimulationLibrary")
+
 #: order in which an installed library is picked when none is named
 PREFERENCE = ("openfhe", "lattigo", "seal")
 
@@ -55,34 +59,38 @@ def default_backend() -> str:
     not set, unless it cannot run that model (``compile`` then tries the next)."""
     env = os.environ.get("CKKSML_BACKEND")
     if env:
-        if env not in _REGISTRY:
+        if env not in _REGISTRY and env != SIMULATION:
             raise ValueError(f"CKKSML_BACKEND={env!r} is not a ckksml backend; choose one of {list(BACKENDS)}")
         return env
     for name in PREFERENCE:
         if _installed(name):
             return name
-    raise ImportError(
-        f"ckksml found no CKKS library on this system ({platform.system()} {platform.machine()}, Python "
-        f"{platform.python_version()}). Install one of them: pip install seal-python (Linux x86-64, macOS on Apple "
-        "silicon, Windows); the Lattigo backend, built from source with Go and a C compiler: "
-        'pip install "ckksml-lattigo @ git+https://github.com/ckksml/ckksml#subdirectory=native/lattigo"; '
-        "or use the Docker image ghcr.io/ckksml/ckksml, which has OpenFHE. "
-        "See https://github.com/ckksml/ckksml#platforms.")
+    raise ImportError(no_library_message())
+
+
+def no_library_message() -> str:
+    """What to install when no CKKS library is."""
+    return (f"ckksml found no CKKS library on this system ({platform.system()} {platform.machine()}, Python "
+            f"{platform.python_version()}). Install one of them: pip install seal-python (Linux x86-64, macOS on "
+            "Apple silicon, Windows); the Lattigo backend, built from source with Go and a C compiler: "
+            'pip install "ckksml-lattigo @ git+https://github.com/ckksml/ckksml#subdirectory=native/lattigo"; '
+            "or use the Docker image ghcr.io/ckksml/ckksml, which has OpenFHE. "
+            "See https://github.com/ckksml/ckksml#platforms.")
 
 
 def get_library(name: str | None = None) -> CKKSLibrary:
     """The library called ``name`` (the default one when None), loaded."""
     name = name or default_backend()
-    if name not in _REGISTRY:
+    if name not in _REGISTRY and name != SIMULATION:
         raise ValueError(f"Unknown CKKS backend {name!r}; choose one of {list(BACKENDS)}")
     lib = _INSTANCES.get(name)
     if lib is None:
-        module, cls, _, _ = _REGISTRY[name]
+        module, cls = _SIMULATION_LIBRARY if name == SIMULATION else _REGISTRY[name][:2]
         lib = getattr(importlib.import_module(module), cls)()
         lib.load()
         _INSTANCES[name] = lib
     return lib
 
 
-__all__ = ["BACKENDS", "PREFERENCE", "CKKSLibrary", "LibraryContext", "available_backends", "default_backend",
-           "get_library"]
+__all__ = ["BACKENDS", "PREFERENCE", "SIMULATION", "CKKSLibrary", "LibraryContext", "available_backends",
+           "default_backend", "get_library", "no_library_message"]

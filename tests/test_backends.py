@@ -70,6 +70,34 @@ def test_compile_gives_the_reason_of_each_library_when_none_can_run_the_model(mo
         assert f"{name}: {name} has no ring for this depth." in str(info.value)
 
 
+def test_without_a_ckks_library_models_compile_for_simulation(monkeypatch, binary_data, tmp_path):
+    import ckksml.base
+
+    Xtr, Xte, ytr, _ = binary_data
+    monkeypatch.delenv("CKKSML_BACKEND", raising=False)
+    monkeypatch.setattr(ckksml.base, "available_backends", lambda: [])
+    m = cs.LogisticRegression(ckks_params=dict(FAST, backend=None)).fit(Xtr, ytr)
+    with pytest.warns(UserWarning, match="compiled for fhe='simulate' only"):
+        m.compile(Xtr)
+    assert m.fhe_circuit_.describe()["backend"] == "simulation"
+    np.testing.assert_array_equal(m.predict(Xte, fhe="simulate"), m.predict(Xte))
+    with pytest.raises(ImportError, match="can only be simulated"):
+        m.predict(Xte[:2], fhe="execute")
+    with pytest.raises(ImportError, match="can only be simulated"):
+        FHEModelDev(tmp_path / "artifacts", m).save()
+
+
+def test_simulation_mode_can_be_chosen_on_any_system(binary_data):
+    Xtr, Xte, ytr, _ = binary_data
+    sim = cs.RandomForestClassifier(n_estimators=3, max_depth=3, random_state=0,
+                                    ckks_params=dict(FAST, backend="simulation")).fit(Xtr, ytr).compile(Xtr)
+    ref = cs.RandomForestClassifier(n_estimators=3, max_depth=3, random_state=0,
+                                    ckks_params=dict(FAST, backend=INSTALLED[0])).fit(Xtr, ytr).compile(Xtr)
+    assert sim.fhe_circuit_.program_depth == ref.fhe_circuit_.program_depth
+    np.testing.assert_allclose(sim.predict_proba(Xte, fhe="simulate"), ref.predict_proba(Xte, fhe="simulate"),
+                               atol=1e-9)
+
+
 def test_default_backend_follows_the_environment(monkeypatch):
     monkeypatch.setenv("CKKSML_BACKEND", INSTALLED[0])
     assert default_backend() == INSTALLED[0]
