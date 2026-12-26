@@ -242,6 +242,7 @@ class EngineBackend(Backend):
     """
 
     name = "execute"
+    sums_of_products = True
 
     def __init__(self, ctx: EngineContext, max_cache_bytes: int | None = None):
         super().__init__(ctx.slots)

@@ -37,6 +37,7 @@ from collections.abc import Iterable, Sequence
 import numpy as np
 
 from .approx import ChebyshevApprox, SignApprox, cheb_depth, cheb_unit_depth, horner, poly_depth, power_to_cheb
+from .polynomials import as_value, chebyshev_series, power_series
 
 Const = float | int | np.ndarray
 
@@ -59,6 +60,8 @@ class Backend:
     """Abstract backend. Subclasses implement the primitive operations below."""
 
     name = "abstract"
+    #: whether a sum of products costs as much as one product (used to plan polynomials)
+    sums_of_products = False
 
     def __init__(self, slots: int):
         self.slots = int(slots)
@@ -91,12 +94,12 @@ class Backend:
         y = a if (lo, hi) == (-1.0, 1.0) else self.add(self.mul(a, 2.0 / (hi - lo)), -(hi + lo) / (hi - lo))
         coeffs = [float(c) for c in approx.coeffs]
         coeffs[0] /= 2.0
-        return _as_value(self, a, _cheb_series(self, y, coeffs))
+        return as_value(self, a, chebyshev_series(self, y, coeffs))
 
     def poly(self, a, coeffs: Sequence[float]):
         """The polynomial with power-basis ``coeffs`` at ``a``."""
         self.ops[f"poly{len(coeffs) - 1}"] += 1
-        return _as_value(self, a, _power_series(self, a, [float(c) for c in coeffs]))
+        return as_value(self, a, power_series(self, a, [float(c) for c in coeffs]))
 
     def cheb_unit(self, a, coeffs: Sequence[float]):
         """The polynomial with power-basis ``coeffs`` on inputs in [-1, 1], evaluated in the Chebyshev basis.
@@ -108,7 +111,7 @@ class Backend:
         self.ops[f"cheb_unit{len(coeffs) - 1}"] += 1
         cheb = power_to_cheb(coeffs)
         cheb[0] /= 2.0
-        return _as_value(self, a, _cheb_series(self, a, cheb))
+        return as_value(self, a, chebyshev_series(self, a, cheb))
 
     def rotate(self, a, k: int):
         raise NotImplementedError
@@ -448,155 +451,6 @@ class Refresher(Backend):
 
     def sum(self, values):
         return self.inner.sum(values)
-
-
-# ===============================================================================================
-# Generic polynomial evaluation (baby-step giant-step), on the primitives of any backend
-# ===============================================================================================
-
-
-def _trim(coeffs: list[float]) -> list[float]:
-    while len(coeffs) > 1 and coeffs[-1] == 0.0:
-        coeffs = coeffs[:-1]
-    return coeffs
-
-
-def _split(degree: int) -> tuple[int, int]:
-    """(k, m): baby steps k = 2^l and m giant steps with k * 2^m > degree, fewest ciphertext products."""
-    total = max(1, int(degree) + 1)
-    best = None
-    for log_k in range(0, total.bit_length() + 1):
-        k = 1 << log_k
-        m = max(0, int(np.ceil(np.log2(total / k)))) if total > k else 0
-        cost = k + m + (1 << m)
-        if best is None or cost < best[0]:
-            best = (cost, k, m)
-    return best[1], best[2]
-
-
-_NUMBER = (int, float, np.integer, np.floating)
-
-
-def _as_value(B, x, value):
-    """A constant result (a polynomial of degree 0) as a value of the backend, with the shape of ``x``.
-
-    Inside the polynomial algorithms constants are plain numbers; a numpy array is a value (the simulation)."""
-    if isinstance(value, _NUMBER):
-        return B.add(B.mul(x, 0.0), float(value))
-    return value
-
-
-def _combine(B, q, giant, r):
-    """q * giant + r, where q and r are values or constants (None = 0)."""
-    if q is None:
-        prod = None
-    elif isinstance(q, _NUMBER):
-        prod = B.mul(giant, float(q)) if q != 0.0 else None
-    else:
-        prod = B.mul(q, giant)
-    if prod is None:
-        return r
-    if r is None or (isinstance(r, _NUMBER) and r == 0.0):
-        return prod
-    return B.add(prod, r)
-
-
-def _linear(B, coeffs: list[float], basis: list):
-    """sum_j coeffs[j] * basis[j] with basis[0] = 1 (a constant); returns a value, a constant or None."""
-    coeffs = _trim(coeffs)
-    values = [basis[j] for j in range(1, len(coeffs)) if coeffs[j] != 0.0]
-    weights = [coeffs[j] for j in range(1, len(coeffs)) if coeffs[j] != 0.0]
-    bias = coeffs[0]
-    if not values:
-        return bias if bias != 0.0 else None
-    if len(values) == 1:
-        out = values[0] if weights[0] == 1.0 else B.mul(values[0], weights[0])
-        return B.add(out, bias) if bias != 0.0 else out
-    return B.wsum(values, weights, bias if bias != 0.0 else None)
-
-
-def _cheb_series(B, y, coeffs: list[float]):
-    """sum_k coeffs[k] T_k(y), y in [-1, 1] (standard basis: f = sum c_k T_k)."""
-    coeffs = _trim([float(c) for c in coeffs])
-    degree = len(coeffs) - 1
-    if degree == 0:
-        return coeffs[0]
-    k, m = _split(degree)
-    k = max(k, 2)
-
-    T = {1: y}
-
-    def cheb_power(j: int):
-        """T_j(y) by T_{a+b} = 2 T_a T_b - T_{|a-b|}, with a the largest power of 2 below j (depth ceil(log2 j))."""
-        if j in T:
-            return T[j]
-        if j & (j - 1) == 0:              # T_{2a} = 2 T_a^2 - 1
-            half = cheb_power(j // 2)
-            sq = B.mul(half, half)
-            T[j] = B.sub(B.add(sq, sq), 1.0)
-            return T[j]
-        a = 1 << (j.bit_length() - 1)
-        b = j - a
-        prod = B.mul(cheb_power(a), cheb_power(b))
-        prod = B.add(prod, prod)
-        T[j] = B.sub(prod, cheb_power(a - b)) if a != b else B.sub(prod, 1.0)
-        return T[j]
-
-    baby = [1.0] + [cheb_power(j) for j in range(1, k)]
-
-    def evaluate(c: list[float], giant_index: int):
-        """c has degree < k * 2^giant_index; divides by T_{k * 2^(giant_index - 1)}."""
-        c = _trim(c)
-        if len(c) <= k:
-            return _linear(B, c, baby)
-        K = k << (giant_index - 1)
-        if len(c) <= K:
-            return evaluate(c, giant_index - 1)
-        # c = q * T_K + r with T_i = 2 T_{i-K} T_K - T_{2K-i} for K < i < 2K, and T_K = T_0 T_K
-        q = [0.0] * (len(c) - K)
-        r = list(c[:K])
-        q[0] = c[K]
-        for i in range(K + 1, len(c)):
-            q[i - K] += 2.0 * c[i]
-            r[2 * K - i] -= c[i]
-        return _combine(B, evaluate(q, giant_index - 1), cheb_power(K), evaluate(r, giant_index - 1))
-
-    return evaluate(coeffs, m)
-
-
-def _power_series(B, x, coeffs: list[float]):
-    """sum_k coeffs[k] x^k with the same baby-step giant-step structure (x^{a+b} = x^a x^b)."""
-    coeffs = _trim([float(c) for c in coeffs])
-    degree = len(coeffs) - 1
-    if degree == 0:
-        return coeffs[0]
-    k, m = _split(degree)
-    k = max(k, 2)
-    P = {1: x}
-
-    def power(j: int):
-        if j in P:
-            return P[j]
-        a = 1 << (j.bit_length() - 1)
-        if a == j:
-            half = power(j // 2)
-            P[j] = B.mul(half, half)
-        else:
-            P[j] = B.mul(power(a), power(j - a))
-        return P[j]
-
-    baby = [1.0] + [power(j) for j in range(1, k)]
-
-    def evaluate(c: list[float], giant_index: int):
-        c = _trim(c)
-        if len(c) <= k:
-            return _linear(B, c, baby)
-        K = k << (giant_index - 1)
-        if len(c) <= K:
-            return evaluate(c, giant_index - 1)
-        return _combine(B, evaluate(c[K:], giant_index - 1), power(K), evaluate(c[:K], giant_index - 1))
-
-    return evaluate(coeffs, m)
 
 
 def __getattr__(name):

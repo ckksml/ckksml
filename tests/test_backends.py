@@ -16,6 +16,7 @@ from ckksml.ckks import available_backends, default_backend, get_library
 from ckksml.ckks.approx import ChebyshevApprox, SignApprox, power_to_cheb
 from ckksml.ckks.backend import Backend, DepthTracker, NumpyBackend, Tracked
 from ckksml.ckks.libraries import PREFERENCE
+from ckksml.ckks.polynomials import chebyshev_series, power_series
 from ckksml.deployment import FHEModelClient, FHEModelDev, FHEModelServer
 
 INSTALLED = [name for name in PREFERENCE if name in available_backends()]   # the ones chosen by default
@@ -163,6 +164,45 @@ def test_generic_depth(degree):
     approx = ChebyshevApprox.fit("tanh", -1, 2, degree=degree) if degree > 1 else None
     if approx is not None:
         assert T.cheb(Tracked(0), approx).depth <= unit + 1
+
+
+class _Products(_GenericNumpy):
+    """Counts the products of two values."""
+
+    products = 0
+
+    def mul(self, a, b):
+        self.products += isinstance(b, np.ndarray)
+        return super().mul(a, b)
+
+
+@pytest.mark.parametrize("nonzero,degree,products,depth", [
+    ("all", 7, 5, 3), ("all", 15, 7, 5), ("all", 16, 7, 5), ("all", 27, 11, 5),
+    ("odd", 5, 3, 3), ("odd", 9, 5, 4), ("odd", 27, 10, 5), ("even", 8, 3, 4), ("even", 16, 6, 5)])
+def test_polynomials_take_few_products(nonzero, degree, products, depth):
+    coeffs = np.random.default_rng(0).uniform(0.5, 1.0, degree + 1)
+    if nonzero != "all":
+        coeffs[2 if nonzero == "odd" else 1::2] = 0.0
+    x = np.linspace(-1, 1, 33)
+    for basis, value in ((np.polynomial.polynomial.polyval, "poly"), (np.polynomial.chebyshev.chebval, "chebyshev")):
+        B, T = _Products(len(x)), DepthTracker(slots=8, generic=True)
+        series = power_series if value == "poly" else chebyshev_series
+        np.testing.assert_allclose(series(B, x, coeffs), basis(x, coeffs), atol=1e-9)
+        assert (B.products, series(T, Tracked(0), coeffs).depth) == (products, depth)
+
+
+@pytest.mark.parametrize("sums", [False, True])
+def test_every_degree_is_evaluated(sums):
+    x = np.linspace(-1, 1, 9)
+    rng = np.random.default_rng(1)
+    for degree in range(1, 90):
+        coeffs = rng.uniform(-1, 1, degree + 1)
+        if degree % 3 == 0:                  # odd or even
+            coeffs[np.arange(degree + 1) % 2 != degree % 2] = 0.0
+        B = _GenericNumpy(len(x))
+        B.sums_of_products = sums
+        expected = np.polynomial.chebyshev.chebval(x, coeffs)
+        np.testing.assert_allclose(chebyshev_series(B, x, coeffs), expected, atol=1e-9)
 
 
 def test_power_to_cheb_convention():

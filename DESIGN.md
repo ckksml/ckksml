@@ -28,7 +28,8 @@ ckksml/
   ckks/params.py       CKKSParams: the CKKS parameters (named as in OpenFHE's CCParamsCKKSRNS) and the backend
   ckks/context.py      CKKSContext: parameter selection, key generation, encryption, decryption
   ckks/approx.py       Chebyshev interpolants, composite sign polynomials, depth tables
-  ckks/backend.py      Backend operations, generic polynomial algorithms; NumpyBackend, DepthTracker
+  ckks/backend.py      Backend operations; NumpyBackend, DepthTracker
+  ckks/polynomials.py  generic polynomial algorithms, planned to take few products
   ckks/libraries/      one module per CKKS library: the interface (base.py), openfhe.py, seal.py, lattigo.py;
                        _rns.py, the modulus chain of SEAL and Lattigo
   common/memory.py     physical memory, and the check before key generation
@@ -118,7 +119,9 @@ SEAL provides the CKKS primitives and leaves the rest to the application. `seal.
 - level and scale alignment: an operand at a higher level is brought down by dropping primes and one
   multiplication by 1 at a chosen scale, which the depth analysis already counts.
 - polynomials: SEAL has no polynomial evaluator, so `Backend` implements baby-step giant-step evaluation of
-  Chebyshev and power series (depth ceil(log2(d + 1)) + 1, plus one level for the map of [lo, hi] onto [-1, 1]).
+  Chebyshev and power series (depth at most ceil(log2(d + 1)) + 1, plus one level for the map of [lo, hi] onto
+  [-1, 1]). The steps and divisions are chosen from the number of products and the depth. Odd and even polynomials
+  need fewer: a sign stage of degree 9 takes 5 products.
   The simulation can run the same algorithms, and the tests compare them with direct evaluation.
 - fewer slots than N/2: the vector is repeated to fill SEAL's N/2 slots, so rotations act modulo the batch
   size, as with OpenFHE's sparse packing.
