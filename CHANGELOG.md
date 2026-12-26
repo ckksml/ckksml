@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0rc2 (2026-12-27)
+
+Second release candidate.
 
 ### CKKS backends
 - A library layer (`ckksml/ckks/libraries`) separates the compiled program from the CKKS library that runs it.
@@ -66,6 +68,7 @@
 - `ckksml.show_versions()` and `python -m ckksml` print the system, the versions of ckksml and its dependencies,
   and each CKKS backend: its version and threads, not installed, or why it does not load.
 
+### Models
 - Neural networks: `compile` warns when the polynomial activations change more than 1% of the predicted classes
   on the calibration data (5% of the range for a regression), which happens to deep ReLU networks with
   `range_mode="box"`, and suggests `range_mode="data"` or a smooth activation.
