@@ -34,11 +34,14 @@ jobs:
           python -m pip install --upgrade pip build twine
           python -m build
           python -m twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
       - name: Install the distributions in clean environments and run the examples
         run: .github/smoke-test.sh dist
 
   docker:
-    # x86-64 installs OpenFHE from PyPI; ARM64 compiles it from source
     strategy:
       fail-fast: false
       matrix:
@@ -48,7 +51,7 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 30
     name: docker (${{ matrix.arch }})
     steps:
       - uses: actions/checkout@v7
@@ -71,45 +74,77 @@ jobs:
           a = m.predict(X[:8], fhe='execute'); b = m.predict(X[:8])
           print(a, b); assert (a == b).all()"
 
-  tests:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
+  install:
+    # What a user does on each system: pip install "ckksml[all-backends]" on a clean machine, then encrypted
+    # predictions on the three backends.
+    needs: package
     strategy:
       fail-fast: false
       matrix:
         include:
-          - deps: oldest
-            python: "3.12"
-          - deps: latest
-            python: "3.12"
-          - deps: latest
-            python: "3.13"     # PyPI has openfhe for CPython 3.12 (1.6.1.0) and 3.13 (1.6.1.1)
-    name: tests (Python ${{ matrix.python }}, ${{ matrix.deps }} dependencies)
+          - { os: ubuntu-22.04, python: "3.12" }
+          - { os: ubuntu-24.04, python: "3.14" }
+          - { os: ubuntu-24.04-arm, python: "3.13" }
+          - { os: windows-2025, python: "3.12" }
+          - { os: windows-2025, python: "3.14" }
+          - { os: macos-26-intel, python: "3.14" }
+          - { os: macos-15, python: "3.12" }
+          - { os: macos-26, python: "3.14" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    name: install (${{ matrix.os }}, Python ${{ matrix.python }})
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Install
+        run: python -m pip install "$(ls dist/*.whl)[all-backends]"
+      - name: Encrypted predictions on every backend
+        # outside the checkout, so that the installed package is the one imported
+        run: cp .github/check-backends.py "$RUNNER_TEMP" && cd "$RUNNER_TEMP" && python check-backends.py
+
+  tests:
+    # the default backend, OpenFHE; PyTorch has no wheels for Intel Macs, so its tests are skipped there
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, python: "3.12", deps: oldest, extras: "xgboost,torch,test" }
+          - { os: ubuntu-24.04, python: "3.12", deps: latest, extras: "xgboost,torch,test" }
+          - { os: ubuntu-24.04, python: "3.13", deps: latest, extras: "xgboost,torch,test" }
+          - { os: ubuntu-24.04, python: "3.14", deps: latest, extras: "xgboost,torch,test" }
+          - { os: windows-2025, python: "3.13", deps: latest, extras: "xgboost,torch,test" }
+          - { os: macos-26, python: "3.13", deps: latest, extras: "xgboost,torch,test" }
+          - { os: macos-26-intel, python: "3.13", deps: latest, extras: "xgboost,test" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    name: tests (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.deps }} dependencies)
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - name: Install
-        # openfhe comes in as a dependency of ckksml, as it does for users
+        shell: bash
         run: |
           constraints=""
           if [ "${{ matrix.deps }}" = "oldest" ]; then constraints="-c .github/constraints-oldest.txt"; fi
-          python -m pip install --upgrade pip wheel "setuptools>=64" $constraints
-          pip install --extra-index-url https://download.pytorch.org/whl/cpu $constraints -e ".[xgboost,torch,test]"
+          python -m pip install --upgrade pip wheel "setuptools>=77" $constraints
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu $constraints -e ".[${{ matrix.extras }}]"
           pip freeze
+      - name: OpenFHE is installed and chosen by default
+        run: python -c "from ckksml.ckks import default_backend; b = default_backend(); print(b); assert b == 'openfhe', b"
       - name: Tests
-        # one process per file: the OpenFHE contexts of a whole session outgrow the runner's memory
-        run: |
-          status=0
-          for f in tests/test_*.py; do
-            echo "::group::$f"
-            rc=0
-            python -m pytest -q -p no:cacheprovider "$f" || rc=$?
-            if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then status=1; echo "::error::$f failed"; fi   # 5: only slow tests
-            echo "::endgroup::"
-          done
-          exit $status
+        shell: bash
+        run: .github/run-tests.sh
 
   lattigo:
     # The Lattigo backend: the bridge (native/lattigo) is built from source with Go and the platform's C compiler,
@@ -152,23 +187,11 @@ jobs:
           python -c "import ckksml_lattigo; print(ckksml_lattigo.library_path())"
           pip freeze
       - name: Tests
-        # one process per file, as in the tests job
         shell: bash
-        run: |
-          status=0
-          for f in tests/test_*.py; do
-            echo "::group::$f"
-            rc=0
-            python -m pytest -q -p no:cacheprovider "$f" || rc=$?
-            if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then status=1; echo "::error::$f failed"; fi
-            echo "::endgroup::"
-          done
-          exit $status
+        run: .github/run-tests.sh
 
   seal:
-    # The Microsoft SEAL backend where pip install ckksml brings it instead of OpenFHE (Windows, macOS on Apple
-    # silicon, and Linux x86-64 on Python 3.14), with neither the seal extra nor CKKSML_BACKEND: the job checks that ckksml picks SEAL by
-    # itself. Tests deeper than SEAL allows are skipped.
+    # The Microsoft SEAL backend; tests deeper than SEAL allows are skipped.
     strategy:
       fail-fast: false
       matrix:
@@ -179,6 +202,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     name: seal backend (${{ matrix.os }}, Python ${{ matrix.python }})
+    env:
+      CKKSML_BACKEND: seal
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -187,20 +212,8 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[xgboost,torch,test]"
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[seal,xgboost,torch,test]"
           pip freeze
-      - name: SEAL is installed and chosen by default
-        run: python -c "from ckksml.ckks import default_backend; b = default_backend(); print(b); assert b == 'seal', b"
       - name: Tests
-        # one process per file, as in the tests job
         shell: bash
-        run: |
-          status=0
-          for f in tests/test_*.py; do
-            echo "::group::$f"
-            rc=0
-            python -m pytest -q -p no:cacheprovider "$f" || rc=$?
-            if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then status=1; echo "::error::$f failed"; fi
-            echo "::endgroup::"
-          done
-          exit $status
+        run: .github/run-tests.sh

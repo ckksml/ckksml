@@ -94,30 +94,32 @@ pip install ckksml
 pip install "ckksml[xgboost,torch]"                   # with XGBoost and PyTorch
 ```
 
-pip installs ckksml with a CKKS library wherever PyPI has a build of one for the system: OpenFHE on Linux x86-64
-with Python 3.12 or 3.13, and Microsoft SEAL on Windows, on macOS with Apple silicon and on Linux x86-64 with
-Python 3.14. SEAL is limited to rings of 2^15, about 20 levels: k-NN and the label output of the larger tree
-ensembles need more, and for them the table gives another backend (see [CKKS backends](#ckks-backends)).
+This works the same on every system of the table: pip brings ckksml with OpenFHE, and nothing has to be compiled.
+The other two backends are optional (see [CKKS backends](#ckks-backends)):
+
+```bash
+pip install "ckksml[all-backends]"                    # OpenFHE, Lattigo and Microsoft SEAL
+```
 
 ### Platforms
 
-| System | `pip install ckksml` brings | All models |
-|---|---|---|
-| Linux x86-64, Python 3.12 or 3.13, Ubuntu 24.04 or later | OpenFHE | yes |
-| Ubuntu 22.04, Python 3.12 | OpenFHE, with `pip install "openfhe==1.6.1.0.22.4" ckksml` | yes |
-| Linux x86-64, Python 3.14 | SEAL | with Lattigo, or the Docker image |
-| Windows 10 and 11 | SEAL | with Lattigo, or OpenFHE in WSL 2 or the Docker image |
-| macOS with Apple silicon | SEAL (not yet tested in CI) | with Lattigo, or the Docker image |
-| macOS with Intel, Linux ARM64 | no CKKS library: `fhe="simulate"` only | with Lattigo, or the Docker image |
+| System | OpenFHE | Lattigo | SEAL | Python |
+|---|:-:|:-:|:-:|---|
+| Linux x86-64 | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14 |
+| Linux ARM64 | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14 |
+| Windows x86-64 | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14 |
+| macOS, Apple silicon | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14 |
+| macOS, Intel | ✓ | ✓ | ✓ | 3.12, 3.13, 3.14 |
 
-PyPI's `openfhe` builds are labelled as installable anywhere, so pip cannot pick the Ubuntu 22.04 build by itself:
-name it in the command, as in the table. Where pip brings no CKKS library, models still compile and run with
-`fhe="simulate"`, which computes the encrypted program on unencrypted vectors; `compile` warns, and encrypted
-execution says what to install. `python -m ckksml` prints the system, the package versions and the CKKS backends that load, which is
-also what a bug report needs.
+✓: `pip install` brings a compiled package, and the CI installs it on a clean machine of that system and runs
+encrypted predictions with it. The packages need glibc 2.28 or later on Linux (Ubuntu 20.04, Debian 10, RHEL 8),
+Windows 10 or later, and macOS 11 or later (12 for Lattigo). PyTorch no longer has packages for Intel Macs, so
+`ckksml.torch` is not available there.
 
-The CI tests OpenFHE on Ubuntu 24.04 with Python 3.12 and 3.13, SEAL on Ubuntu 24.04 with Python 3.14 and on
-Windows, and Lattigo on Ubuntu 24.04 and Windows. macOS is not tested yet.
+Elsewhere, for example on Alpine Linux or Windows on ARM, use the [Docker image](#docker). Where no CKKS library is
+installed, models still compile and run with `fhe="simulate"`, which computes the encrypted program on unencrypted
+vectors; `compile` warns, and encrypted execution says what to install. `python -m ckksml` prints the system, the
+package versions and the CKKS backends that load, which is also what a bug report needs.
 
 ### Google Colab
 
@@ -127,10 +129,9 @@ In a Colab notebook:
 !pip install --upgrade ckksml sklearn-compat
 ```
 
-Colab runs Python 3.13 on a system where the Ubuntu 24.04 build works. It comes with `sklearn-compat`, a helper
-of `imbalanced-learn` whose preinstalled version refuses the latest scikit-learn; upgrading it in the same command
-avoids the conflict. The session does not need a restart. The [Colab notebook](examples/colab_quickstart.ipynb)
-uses this command.
+Colab comes with `sklearn-compat`, a helper of `imbalanced-learn` whose preinstalled version refuses the latest
+scikit-learn; upgrading it in the same command avoids the conflict. The session does not need a restart. The
+[Colab notebook](examples/colab_quickstart.ipynb) uses this command.
 
 ### Docker
 
@@ -138,8 +139,7 @@ uses this command.
 docker run --rm -it -v "$PWD:/work" ghcr.io/ckksml/ckksml python my_script.py
 ```
 
-The image holds ckksml with XGBoost and PyTorch, for x86-64 and ARM64. On ARM64, OpenFHE is compiled from
-source, since PyPI has no package for it. To build the image yourself, which on ARM64 takes a few minutes:
+The image holds ckksml with the three backends, XGBoost and PyTorch, for x86-64 and ARM64. To build it yourself:
 
 ```bash
 docker build -t ckksml https://github.com/ckksml/ckksml.git
@@ -156,14 +156,16 @@ every week.
 
 ckksml runs the same compiled program on three CKKS libraries:
 
-| Backend | Package | Platforms | Notes |
-|---|---|---|---|
-| `openfhe` | `openfhe`, brought by `pip install ckksml` on Linux x86-64 with Python 3.12 or 3.13 | Linux x86-64 (PyPI), any system with Docker | All models; rings up to 2^17 |
-| `lattigo` | `ckksml-lattigo`, built from source with Go for now | Linux and Windows (macOS not yet tested) | All models; rings up to 2^17; parallel on all cores |
-| `seal` | `seal-python`, brought by `pip install ckksml` on Windows, macOS with Apple silicon and Linux x86-64 with Python 3.14; elsewhere `pip install "ckksml[seal]"` | Linux x86-64, macOS on Apple silicon, Windows | Rings up to 2^15 (about 20 levels of 40 bits), one thread |
+| Backend | Package | Notes |
+|---|---|---|
+| `openfhe` | [`ckksml-openfhe`](https://github.com/ckksml/ckksml-openfhe), installed with ckksml | All models; rings up to 2^17 |
+| `lattigo` | `ckksml-lattigo`: `pip install "ckksml[lattigo]"` | All models; rings up to 2^17; parallel on all cores; bootstrapping |
+| `seal` | [`ckksml-seal`](https://github.com/ckksml/ckksml-seal): `pip install "ckksml[seal]"` | Rings up to 2^15 (about 20 levels of 40 bits), one thread |
 
-ckksml uses the first installed backend, in the order above, that can run the model: on a machine with SEAL and
-Lattigo, a logistic regression runs on SEAL and a k-NN, deeper than SEAL allows, on Lattigo. To choose one, pass it
+We build these packages ourselves, from the official sources, to cover every system of the table above. The official
+`openfhe` and `seal-python` packages also work where they have builds, when ours are not installed.
+
+ckksml uses the first installed backend, in the order above, that can run the model. To choose one, pass it
 in the parameters or set `CKKSML_BACKEND`; a backend chosen this way is never replaced by another:
 
 ```python
@@ -199,13 +201,8 @@ model.fhe_circuit_.describe()["bootstrapping"]   # levels between bootstraps, bo
 ring can hold, since each bootstrap takes seconds. A
 deployment records its backend, and the client and the server must use the same one.
 
-The Lattigo backend comes from `native/lattigo`, a small C library over Lattigo written in Go. Until its wheels
-are published, it is built from source with Go 1.26 and a C compiler (gcc or clang; on Windows, MinGW-w64):
-
-```bash
-pip install "ckksml-lattigo @ git+https://github.com/ckksml/ckksml#subdirectory=native/lattigo"
-pip install ./native/lattigo                          # or from a clone of this repository
-```
+The Lattigo backend comes from [`native/lattigo`](native/lattigo), a small C library over Lattigo written in Go. To
+build it from a clone of this repository, with Go 1.26 and a C compiler: `pip install ./native/lattigo`.
 
 ## Supported models
 

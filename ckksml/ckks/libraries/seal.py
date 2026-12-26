@@ -63,8 +63,7 @@ def _module():
         except ImportError as exc:
             if _distribution() == "ckksml-seal":
                 raise ImportError(f"ckksml-seal is installed but does not load: {exc}") from exc
-            raise ImportError("The seal backend needs Microsoft SEAL's Python bindings: pip install seal-python "
-                              "(wheels for Linux x86-64, macOS on Apple silicon and Windows, CPython 3.8 to 3.14)"
+            raise ImportError("The seal backend needs Microsoft SEAL's Python bindings: pip install ckksml-seal"
                               ) from exc
         _seal = seal
     return _seal

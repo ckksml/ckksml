@@ -2,14 +2,14 @@
 
 ## Development environment
 
-ckksml needs Python 3.12 or later and one CKKS library (see `README.md#platforms`). Linux x86-64 with Python 3.12
-or 3.13 has all three backends: OpenFHE from PyPI, SEAL with the `seal` extra, and Lattigo built from
-`native/lattigo` with Go and a C compiler.
+ckksml needs Python 3.12 or later, on Linux, Windows or macOS (see `README.md#platforms`). OpenFHE comes with it and
+the other backends with the `all-backends` extra; a change to the Lattigo bridge (`native/lattigo`) needs Go and a C
+compiler to build it.
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[seal,xgboost,torch,dev]"
-pip install ./native/lattigo                                  # needs Go (go.mod) and gcc or clang
+pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[all-backends,xgboost,torch,dev]"
+pip install ./native/lattigo        # only to change the bridge; needs Go (go.mod) and gcc or clang
 ```
 
 `CKKSML_BACKEND=openfhe|lattigo|seal` runs the test suite on one backend; tests deeper than SEAL allows are
@@ -21,14 +21,14 @@ skipped on it.
 ruff check ckksml tests examples    # lint (configuration in pyproject.toml)
 python -m pytest -q            # test suite, insecure small rings (minutes)
 python -m pytest -q -m slow    # real 128-bit execution (tens of minutes, several GB of memory)
-for f in tests/test_*.py; do python -m pytest -q "$f"; done   # as the CI runs it, one process per file, with less memory
+.github/run-tests.sh           # as the CI runs it, one process per file, with less memory
 ```
 
-The CI runs the lint and the test suite on OpenFHE twice: with the oldest supported versions of the dependencies
-(`.github/constraints-oldest.txt`) and with their latest releases, also every week, so that a new release of
-scikit-learn, XGBoost or PyTorch is tested before users meet it. A change that needs a newer minimum version
-raises the bound in `pyproject.toml` and the pin in `constraints-oldest.txt` together. It also runs the whole suite
-on SEAL (Linux with Python 3.14, Windows) and on Lattigo (Linux, Windows).
+The CI runs the lint and the test suite on OpenFHE, SEAL and Lattigo, on Linux, Windows and macOS, and installs the
+built package with its three backends on a clean machine of each system. On Linux the suite runs with the oldest
+supported versions of the dependencies (`.github/constraints-oldest.txt`) and with their latest releases, also every
+week, so that a new release of scikit-learn, XGBoost or PyTorch is tested before users meet it. A change that needs a
+newer minimum version raises the bound in `pyproject.toml` and the pin in `constraints-oldest.txt` together.
 
 ## Changes
 

@@ -1,15 +1,15 @@
 """The CKKS libraries ckksml runs on, and how one is chosen.
 
-=========  ===================  ==================================================================================
-name       pip package          notes
-=========  ===================  ==================================================================================
-openfhe    openfhe              the default; every model, every parameter, rings up to 2^17
-           (or openfhe)
-seal       seal-python          Microsoft SEAL; Linux, macOS and Windows wheels; rings up to 2^15 (about 20
-                                levels), 128/192/256-bit classical security, no sparse packing in the library
-lattigo    ckksml-lattigo       Tune Insight's Lattigo (Go) through a C bridge; rings up to 2^17 with several
-                                special primes, 128/192/256-bit classical security
-=========  ===================  ==================================================================================
+=========  =========================  ============================================================================
+name       pip package                notes
+=========  =========================  ============================================================================
+openfhe    ckksml-openfhe             the default, installed with ckksml; every model, every parameter, rings up
+           (or openfhe)               to 2^17
+lattigo    ckksml-lattigo             Tune Insight's Lattigo (Go) through a C bridge; rings up to 2^17 with several
+                                      special primes, 128/192/256-bit classical security
+seal       ckksml-seal                Microsoft SEAL; rings up to 2^15 (about 20 levels), 128/192/256-bit classical
+           (or seal-python)           security, no sparse packing in the library
+=========  =========================  ============================================================================
 
 A model uses ``CKKSParams(backend=...)`` when it is set, otherwise the ``CKKSML_BACKEND`` environment variable.
 Otherwise ``compile`` tries the installed libraries in the order of ``PREFERENCE`` and keeps the first that can run
@@ -71,11 +71,9 @@ def default_backend() -> str:
 def no_library_message() -> str:
     """What to install when no CKKS library is."""
     return (f"ckksml found no CKKS library on this system ({platform.system()} {platform.machine()}, Python "
-            f"{platform.python_version()}). Install one of them: pip install seal-python (Linux x86-64, macOS on "
-            "Apple silicon, Windows); the Lattigo backend, built from source with Go and a C compiler: "
-            'pip install "ckksml-lattigo @ git+https://github.com/ckksml/ckksml#subdirectory=native/lattigo"; '
-            "or use the Docker image ghcr.io/ckksml/ckksml, which has OpenFHE. "
-            "See https://github.com/ckksml/ckksml#platforms.")
+            f"{platform.python_version()}). Install one of them: pip install ckksml-openfhe, ckksml-lattigo or "
+            "ckksml-seal (Linux x86-64 and ARM64, Windows x86-64, macOS); or use the Docker image "
+            "ghcr.io/ckksml/ckksml. See https://github.com/ckksml/ckksml#platforms.")
 
 
 def get_library(name: str | None = None) -> CKKSLibrary:

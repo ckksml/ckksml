@@ -103,9 +103,10 @@ that says what to install. Deployment
 files record the backend, and clients and servers refuse payloads from another one.
 
 Libraries were chosen among those that implement CKKS, are used in the research community and are maintained.
-OpenFHE is the default: it has bootstrapping, rings up to 2^17 and a polynomial evaluator. Microsoft SEAL adds
-wheels for macOS and Windows. Lattigo (Tune Insight, Go) has rings up to 2^17 with several special primes and
-builds on every platform Go supports; it reaches Python through a C bridge.
+OpenFHE is the default: it has bootstrapping, rings up to 2^17 and a polynomial evaluator. Lattigo (Tune Insight, Go)
+has rings up to 2^17 with several special primes and reaches Python through a C bridge. Microsoft SEAL has smaller
+rings and is widely used. The project builds the Python packages of the three (`ckksml-openfhe`, `ckksml-seal` and
+`ckksml-lattigo`) for Linux, Windows and macOS, because the official packages do not cover all of these systems.
 
 SEAL and Lattigo take the primes from the application, and ckksml uses the same modulus chain for both
 (`_rns.py`): the data primes are chosen from the top level down, each the free prime (= 1 mod 2N) nearest to

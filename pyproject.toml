@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ckksml"
 dynamic = ["version"]   # ckksml/version.py
-description = "Encrypted inference for scikit-learn, XGBoost and PyTorch models with the CKKS homomorphic encryption scheme (OpenFHE)."
+description = "Encrypted inference for scikit-learn, XGBoost and PyTorch models with the CKKS homomorphic encryption scheme."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"
@@ -28,23 +28,22 @@ classifiers = [
     "Topic :: Security :: Cryptography",
 ]
 # lower bounds: the minor releases of the last two years (SPEC 0), tested in .github/constraints-oldest.txt;
-# no upper bounds, the latest releases are tested every week (.github/workflows/ci.yml). PyPI has openfhe for Linux x86-64 only, although its
-# wheels are tagged for any platform; elsewhere OpenFHE is built from source (Dockerfile).
+# no upper bounds, the latest releases are tested every week (.github/workflows/ci.yml)
 dependencies = [
     "numpy>=2.3",
     "scikit-learn>=1.7",
-    # one CKKS library wherever PyPI has a wheel for it: OpenFHE (Linux x86-64, CPython 3.12 and 3.13), otherwise
-    # Microsoft SEAL (Linux x86-64 on newer Pythons, macOS on Apple silicon, Windows x86-64). Elsewhere, and for
-    # models deeper than SEAL allows, see README.md#platforms (Lattigo from source, or the Docker image).
-    "openfhe>=1.6; sys_platform == 'linux' and platform_machine == 'x86_64' and python_version < '3.14'",
-    "seal-python>=4.4; sys_platform == 'linux' and platform_machine == 'x86_64' and python_version >= '3.14'",
-    "seal-python>=4.4; sys_platform == 'darwin' and platform_machine == 'arm64'",
-    "seal-python>=4.4; sys_platform == 'win32' and platform_machine == 'AMD64'",
+    # OpenFHE, the default CKKS library, in the wheels of github.com/ckksml/ckksml-openfhe: the systems and the
+    # Python versions they are built for. Elsewhere ckksml installs without a CKKS library (fhe="simulate" only).
+    "ckksml-openfhe>=1.6.2; python_version < '3.15' and sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
+    "ckksml-openfhe>=1.6.2; python_version < '3.15' and sys_platform == 'darwin'",
+    "ckksml-openfhe>=1.6.2; python_version < '3.15' and sys_platform == 'win32' and platform_machine == 'AMD64'",
 ]
 
 [project.optional-dependencies]
-# Microsoft SEAL, a second CKKS backend with wheels for Linux x86-64, macOS (Apple silicon) and Windows
-seal = ["seal-python>=4.4"]
+# the other CKKS backends, on the same systems as ckksml-openfhe
+lattigo = ["ckksml-lattigo>=0.1"]
+seal = ["ckksml-seal>=4.7.3"]
+all-backends = ["ckksml[lattigo,seal]"]
 xgboost = ["xgboost>=3.0"]
 torch = ["torch>=2.6", "skorch>=1.1"]
 test = ["pytest", "pandas"]

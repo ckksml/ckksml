@@ -1,9 +1,9 @@
 """Loads OpenFHE once for the whole package, and explains what to do when it cannot be loaded.
 
-Two builds of the OpenFHE Python bindings are accepted. The official ``openfhe`` package, which ckksml depends on,
-holds binaries built for Linux x86-64 and CPython 3.12 or 3.13 only; its 3.12 wheel is tagged for any platform, so
-pip installs it elsewhere too, and the failure only shows when the binary is loaded. ``ckksml-openfhe`` (module
-``ckksml_openfhe``) is the same library in wheels for more systems, and is used when it is installed.
+Two builds of the OpenFHE Python bindings are accepted. ckksml depends on ``ckksml-openfhe`` (module
+``ckksml_openfhe``), wheels for Linux, Windows and macOS. Without it, the official ``openfhe`` package is used: it
+holds binaries built for Linux x86-64 and CPython 3.12 or 3.13 only, one of them tagged for any platform, so pip
+installs it elsewhere too and the failure only shows when the binary is loaded.
 """
 
 import ctypes
@@ -13,8 +13,6 @@ import platform
 import sys
 
 from ._threads import openfhe_threads
-
-_PYPI_BUILD = "Linux x86-64 with CPython 3.12 or 3.13"
 
 
 def _preload_openmp() -> None:
@@ -42,14 +40,10 @@ def _preload_openmp() -> None:
 
 def _message(exc: BaseException) -> str:
     here = f"{platform.system()} {platform.machine()} with Python {platform.python_version()}"
-    advice = f"The openfhe package on PyPI is built for {_PYPI_BUILD}. "
-    if sys.platform == "win32":
-        advice += ("On Windows, use the SEAL backend (pip install seal-python), or run ckksml in WSL 2 "
-                   "(wsl --install -d Ubuntu-24.04 in PowerShell).")
-    else:
-        advice += ("On other systems, use another CKKS backend or the Docker image: docker run --rm -it "
-                   "-v \"$PWD:/work\" ghcr.io/ckksml/ckksml python my_script.py.")
-    return (f"ckksml could not load OpenFHE ({type(exc).__name__}: {exc}). This system is {here}. {advice} "
+    return (f"ckksml could not load OpenFHE ({type(exc).__name__}: {exc}). This system is {here}. OpenFHE comes with "
+            "the ckksml-openfhe package (pip install ckksml-openfhe), for CPython 3.12 to 3.14 on Linux (x86-64 and "
+            "ARM64, glibc 2.28 or later), Windows (x86-64) and macOS 11 or later. Elsewhere, use the Docker image: "
+            "docker run --rm -it -v \"$PWD:/work\" ghcr.io/ckksml/ckksml python my_script.py. "
             "See https://github.com/ckksml/ckksml#platforms.")
 
 

@@ -7,17 +7,15 @@
   `CKKSParams(backend=...)` or `CKKSML_BACKEND` chooses the library; otherwise `compile` uses the first installed
   one of OpenFHE, Lattigo and SEAL that can run the model (a k-NN too deep for SEAL goes to Lattigo), and when none
   can, the error gives the reason of each. Deployment files record the backend.
-- `backend="seal"`: Microsoft SEAL through seal-python (`pip install "ckksml[seal]"`), with wheels for Linux,
-  macOS on Apple silicon and Windows. Rings up to 2^15, at most 24 levels.
+- `backend="seal"`: Microsoft SEAL through `ckksml-seal` (`pip install "ckksml[seal]"`) or seal-python. Rings up to 2^15, at most 24 levels.
 - `backend="lattigo"`: Tune Insight's Lattigo through a C bridge shipped as the `ckksml-lattigo` package
-  (`native/lattigo`; built from source with Go for now). Rings up to 2^17 with several special primes, so the
+  (`native/lattigo`). Rings up to 2^17 with several special primes, so the
   deep models (k-NN, ensembles with encrypted labels) run as on OpenFHE.
 - The Lattigo backend computes independent operations in parallel: the bridge returns at once and evaluates
   each operation on a worker when its operands are ready. On 16 cores the random forest of the benchmark
   (256 rows) runs in 2.7 s, against 20.6 s on one core and 7.8 s with OpenFHE on 16 cores.
 - The polynomial approximations, the Chebyshev coefficients and the sign designs no longer depend on the
   installed library, so a model compiles to the same program on every backend.
-- OpenFHE and SEAL are also loaded from the `ckksml-openfhe` and `ckksml-seal` wheels when they are installed.
 - Key generation checks the memory the evaluation keys need (SEAL and Lattigo) and raises a `MemoryError`
   above 75% of the physical memory instead of letting the machine swap; `CKKSML_SKIP_MEMORY_CHECK=1` turns the
   check off.
@@ -54,12 +52,13 @@
   in 9 s.
 
 ### Installation
-- `pip install ckksml` brings a CKKS library wherever PyPI has a build of one: OpenFHE on Linux x86-64 with
-  Python 3.12 or 3.13, SEAL on Windows, on macOS with Apple silicon and on Linux x86-64 with Python 3.14. Encrypted
-  inference thus works on Windows without WSL.
+- `pip install ckksml` brings OpenFHE on Linux (x86-64 and ARM64), Windows and macOS (Apple silicon and Intel), with
+  Python 3.12, 3.13 and 3.14, in the `ckksml-openfhe` wheels that the project builds from the official sources.
+  The official `openfhe` package, for Linux x86-64 only, still works when `ckksml-openfhe` is not installed.
+- `pip install "ckksml[all-backends]"` adds Lattigo and Microsoft SEAL (`ckksml-lattigo` and `ckksml-seal`), on the
+  same systems; the `lattigo` and `seal` extras add one of them.
+- The Docker image has the three backends and no longer compiles OpenFHE on ARM64.
 - Python 3.14 is supported (`requires-python = ">=3.12"`; it was `<3.14` because of OpenFHE).
-- Wheels of `ckksml-lattigo` are built for Linux (x86-64, ARM64; manylinux_2_28) and Windows, and tested on clean
-  machines without Go; they are not published yet.
 - Where no CKKS library is installed, models compile for `fhe="simulate"` only, with a warning, and encrypted
   execution raises an error that names the system and the options that work on it. `CKKSParams(backend=
   "simulation")` chooses this mode anywhere.
