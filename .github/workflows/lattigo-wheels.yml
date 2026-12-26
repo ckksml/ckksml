@@ -108,8 +108,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    # on an Intel Mac, GitHub's Apple silicon runners being often out of capacity: the Intel wheel natively, the
-    # Apple silicon one by cross-compilation, not tested here
+    # both on an Intel Mac, the Apple silicon wheel by cross-compilation; the test job runs each on its own machine
     name: build (macos ${{ matrix.arch }})
     runs-on: macos-26-intel
     strategy:
@@ -117,7 +116,7 @@ jobs:
       matrix:
         include:
           - { arch: x86_64, goarch: amd64, artifact: ckksml-lattigo-macos-x86_64 }
-          - { arch: arm64, goarch: arm64, artifact: ckksml-lattigo-macos-arm64-untested }
+          - { arch: arm64, goarch: arm64, artifact: ckksml-lattigo-macos-arm64 }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -170,6 +169,8 @@ jobs:
           - { os: windows-2025, python: "3.13", wheel: windows-x86_64 }
           - { os: macos-26-intel, python: "3.12", wheel: macos-x86_64 }
           - { os: macos-26-intel, python: "3.13", wheel: macos-x86_64 }
+          - { os: macos-15, python: "3.12", wheel: macos-arm64 }
+          - { os: macos-26, python: "3.13", wheel: macos-arm64 }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

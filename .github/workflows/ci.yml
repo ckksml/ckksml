@@ -117,12 +117,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS on Intel: GitHub's Apple silicon runners are often out of capacity and cancel the job. PyTorch has
-        # no wheels for Intel Macs, so its tests are skipped there.
+        # PyTorch has no wheels for Intel Macs, so its tests are skipped there
         include:
           - { os: ubuntu-24.04, extras: "xgboost,torch,test" }
           - { os: windows-2025, extras: "xgboost,torch,test" }
           - { os: macos-26-intel, extras: "xgboost,test" }
+          - { os: macos-26, extras: "xgboost,torch,test" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     name: lattigo backend (${{ matrix.os }})
@@ -166,17 +166,16 @@ jobs:
           exit $status
 
   seal:
-    # The Microsoft SEAL backend where pip install ckksml brings it instead of OpenFHE (Windows, and Linux x86-64
-    # on Python 3.14), with neither the seal extra nor CKKSML_BACKEND: the job checks that ckksml picks SEAL by
+    # The Microsoft SEAL backend where pip install ckksml brings it instead of OpenFHE (Windows, macOS on Apple
+    # silicon, and Linux x86-64 on Python 3.14), with neither the seal extra nor CKKSML_BACKEND: the job checks that ckksml picks SEAL by
     # itself. Tests deeper than SEAL allows are skipped.
     strategy:
       fail-fast: false
       matrix:
-        # macOS is left out: seal-python has wheels for Apple silicon only, whose GitHub runners are often out of
-        # capacity and cancel the job.
         include:
           - { os: ubuntu-24.04, python: "3.14" }
           - { os: windows-2025, python: "3.13" }
+          - { os: macos-26, python: "3.13" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     name: seal backend (${{ matrix.os }}, Python ${{ matrix.python }})
