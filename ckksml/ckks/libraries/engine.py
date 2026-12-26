@@ -89,8 +89,8 @@ class EngineLibrary(CKKSLibrary):
     def set_threads(self, n: int | None) -> None:
         package().ckks.set_threads(int(n or 0))
 
-    def layout(self, params: CKKSParams, depth: int, scale: int) -> tuple[int, int] | None:
-        """(ring dimension, number of special primes) of the secure parameters with the cheapest products."""
+    def layout(self, params: CKKSParams, depth: int, scale: int) -> tuple[int, int, int] | None:
+        """The secure parameters with the cheapest products: ring dimension, number of special primes, bits of each."""
         if params.ring_dim is not None:
             rings: tuple[int, ...] = (int(params.ring_dim),)
         else:
@@ -107,7 +107,7 @@ class EngineLibrary(CKKSLibrary):
         if found is None:
             raise ValueError(f"No secure {NAME} ring for depth={depth} and scale={scale} bits at security "
                              f"{params.security_level}")
-        n, special = found
+        n, *special = found
         slots = int(params.batch_size or n // 2)
         if slots > n // 2:
             raise ValueError(f"batch_size={params.batch_size} is larger than N/2 = {n // 2}")
@@ -126,21 +126,21 @@ class EngineLibrary(CKKSLibrary):
         start = len(_MAGIC) + 8
         h = json.loads(data[start:start + size])
         return EngineContext(self, int(h["ring_dim"]), int(h["depth"]), int(h["scale_bits"]), int(h["first_mod_bits"]),
-                             int(h["special_primes"]), int(slots or h["slots"]))
+                             [int(x) for x in h["special_primes"]], int(slots or h["slots"]))
 
 
 class EngineContext(LibraryContext):
     separate_rotation_keys = False
 
     def __init__(self, library: EngineLibrary, ring_dim: int, depth: int, scale_bits: int, first_mod_bits: int,
-                 special_primes: int, slots: int):
+                 special_primes: Sequence[int], slots: int):
         self.library = library
         self.ring_dim, self.depth, self.scale_bits = ring_dim, depth, scale_bits
-        self.first_mod_bits, self.special_primes = first_mod_bits, special_primes
+        self.first_mod_bits, self.special_primes = first_mod_bits, tuple(special_primes)  # (count, bits of each)
         self.slots, self.full_slots = slots, ring_dim // 2
         if self.full_slots % slots:
             raise ValueError(f"slots={slots} must divide N/2 = {self.full_slots}")
-        self.engine = package().ckks.Context(ring_dim, depth, scale_bits, first_mod_bits, special_primes)
+        self.engine = package().ckks.Context(ring_dim, depth, scale_bits, first_mod_bits, *self.special_primes)
         self.evaluation_keys = None
         self.plaintexts = PlaintextCache()    # the constants of the model, kept from one prediction to the next
 
