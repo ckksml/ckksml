@@ -125,23 +125,24 @@ class FHEModelDev:
         """Write ``server.zip`` and ``client.zip`` and return the folder."""
         m = self.model
         m._check_compiled()
-        if isinstance(m.fhe_circuit_, engine.EngineCircuit):
-            raise ValueError(f"backend={engine.NAME!r} cannot be deployed yet; compile the model with another backend")
         ctx = m.fhe_circuit_.context
         program = strip_caches(m.program_)
-        cc_bytes = ctx.lib.save_context()
+        linear = isinstance(m.fhe_circuit_, engine.EngineCircuit)      # the engine evaluates the whole model at once
+        client_context = ctx.lib.save_context()
+        server_context = ctx.lib.save_server() if linear else client_context
         meta = {"model": type(m).__name__, "slots": ctx.slots, "rotations": list(ctx.rotations),
                 "params": ctx.describe(), "library": "ckksml", "backend": ctx.library.name,
                 "backend_version": ctx.library.version()}
         classes = getattr(m.sklearn_model_, "classes_", None)
         self.path_dir.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(self.path_dir / "server.zip", "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr("crypto_context.bin", cc_bytes)
-            z.writestr("program.pkl", pickle.dumps(program))
+            z.writestr("crypto_context.bin", server_context)
+            z.writestr("program.pkl", pickle.dumps(engine.WholeModel(program) if linear else program))
             z.writestr("meta.json", json.dumps(meta, default=str))
         view = program.client_view() if hasattr(program, "client_view") else program
+        view = engine.WholeModel(view) if linear else view
         with zipfile.ZipFile(self.path_dir / "client.zip", "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr("crypto_context.bin", cc_bytes)
+            z.writestr("crypto_context.bin", client_context)
             z.writestr("client.pkl", pickle.dumps({"program": view, "classes": classes}))
             client_params = {k: v for k, v in meta["params"].items()
                              if k not in ("max_abs_value_bound", "op_counts_per_group")}
@@ -288,7 +289,7 @@ class FHEModelServer:
         if header.get("kind") != "evaluation_keys":
             raise ValueError("Not an evaluation-key payload")
         _check_backend(header, self.backend, "evaluation keys")
-        if not blobs or (header.get("rotations") and len(blobs) < 2):
+        if not blobs or (header.get("rotations") and self.lib.separate_rotation_keys and len(blobs) < 2):
             raise ValueError("Malformed evaluation-key payload")
         bootstrapping = bool(self.meta.get("params", {}).get("bootstrapping"))
         if bootstrapping and not header.get("bootstrapping"):
