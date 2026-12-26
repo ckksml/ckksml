@@ -44,7 +44,6 @@ ckksml/
   torch/               ckksml.torch: NeuralNet* (needs torch); _skorch.py reads the module of a skorch net
   nn.py                polynomial activation functions (Square, Poly2), also exported by ckksml.torch
   deployment.py        FHEModelDev, FHEModelClient, FHEModelServer
-native/lattigo/        bridge.go, the C library over Lattigo, and the ckksml-lattigo package that ships it
 ```
 
 ### 2.1 One program, three backends
@@ -131,10 +130,10 @@ no bootstrapping. Its key switching uses one special prime, so an evaluation key
 for L primes; ckksml caps the depth at 24 levels with SEAL even for insecure test parameters, where a deep model
 would otherwise need gigabytes per rotation key; a model that needs more fails at `compile` with a message that suggests OpenFHE.
 
-Lattigo is used through `native/lattigo/bridge.go`, a C library built with `go build -buildmode=c-shared` and
-shipped as the `ckksml-lattigo` package (one wheel per platform, independent of the Python version). Lattigo
-objects stay on the Go side behind integer handles; a Python wrapper frees its handle when it is collected, and
-every call holds its operands in local variables until it returns. `lattigo.py` uses the scheme like `seal.py`
+Lattigo is used through a C library over it, written in Go and shipped as the
+[`ckksml-lattigo`](https://github.com/ckksml/ckksml-lattigo) package (one wheel per platform, independent of the
+Python version). Lattigo objects stay on the Go side behind integer handles; a Python wrapper frees its handle when
+it is collected, and every call holds its operands in local variables until it returns. `lattigo.py` uses the scheme like `seal.py`
 (explicit scales, alignment by a multiplication by 1, generic polynomial algorithms, repeated vectors for small
 batches) with two differences:
 
@@ -179,7 +178,7 @@ the k-th bootstrap of every group uses the k-th bound, capped by the program's v
 bound at every bootstrap, an eight-layer network lost 14 bits per bootstrap and its encrypted outputs were noise. Lattigo's bootstrapping evaluator precomputes large DFT
 matrices; the bridge makes it once and runs concurrent copies that share them.
 
-Several data owners (Lattigo, `ckksml/multiparty.py`, `native/lattigo/multiparty.go`). The keys follow Mouchet
+Several data owners (Lattigo, `ckksml/multiparty.py`, `multiparty.go` in ckksml-lattigo). The keys follow Mouchet
 et al. (PETS 2021) as implemented in Lattigo's multiparty package: each owner samples a share of the secret key;
 the first round of messages carries shares of the collective public key, of the rotation keys and of the first
 round of the relinearization key, and the second round finishes the relinearization key. The common random

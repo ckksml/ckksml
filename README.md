@@ -159,7 +159,7 @@ ckksml runs the same compiled program on three CKKS libraries:
 | Backend | Package | Notes |
 |---|---|---|
 | `openfhe` | [`ckksml-openfhe`](https://github.com/ckksml/ckksml-openfhe), installed with ckksml | All models; rings up to 2^17 |
-| `lattigo` | `ckksml-lattigo`: `pip install "ckksml[lattigo]"` | All models; rings up to 2^17; parallel on all cores; bootstrapping |
+| `lattigo` | [`ckksml-lattigo`](https://github.com/ckksml/ckksml-lattigo): `pip install "ckksml[lattigo]"` | All models; rings up to 2^17; parallel on all cores; bootstrapping |
 | `seal` | [`ckksml-seal`](https://github.com/ckksml/ckksml-seal): `pip install "ckksml[seal]"` | Rings up to 2^15 (about 20 levels of 40 bits), one thread |
 
 We build these packages ourselves, from the official sources, to cover every system of the table above. The official
@@ -200,9 +200,6 @@ model.fhe_circuit_.describe()["bootstrapping"]   # levels between bootstraps, bo
 `CKKSParams(bootstrapping=True)` bootstraps any model and `False` never; the default bootstraps only a model that no
 ring can hold, since each bootstrap takes seconds. A
 deployment records its backend, and the client and the server must use the same one.
-
-The Lattigo backend comes from [`native/lattigo`](native/lattigo), a small C library over Lattigo written in Go. To
-build it from a clone of this repository, with Go 1.26 and a C compiler: `pip install ./native/lattigo`.
 
 ## Supported models
 

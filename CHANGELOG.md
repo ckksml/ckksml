@@ -9,7 +9,7 @@
   can, the error gives the reason of each. Deployment files record the backend.
 - `backend="seal"`: Microsoft SEAL through `ckksml-seal` (`pip install "ckksml[seal]"`) or seal-python. Rings up to 2^15, at most 24 levels.
 - `backend="lattigo"`: Tune Insight's Lattigo through a C bridge shipped as the `ckksml-lattigo` package
-  (`native/lattigo`). Rings up to 2^17 with several special primes, so the
+  (`ckksml-lattigo`). Rings up to 2^17 with several special primes, so the
   deep models (k-NN, ensembles with encrypted labels) run as on OpenFHE.
 - The Lattigo backend computes independent operations in parallel: the bridge returns at once and evaluates
   each operation on a worker when its operands are ready. On 16 cores the random forest of the benchmark

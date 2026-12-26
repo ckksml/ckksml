@@ -1,8 +1,8 @@
 """Lattigo (Tune Insight's Go library), through the C bridge of the ``ckksml-lattigo`` package.
 
-Lattigo is written in Go; ``native/lattigo/bridge.go`` exports its CKKS scheme as a C library that this module calls
-with ctypes. Lattigo objects stay on the Go side and are named by handles; a Python wrapper frees its handle when it
-is garbage-collected.
+Lattigo is written in Go; the bridge (github.com/ckksml/ckksml-lattigo) exports its CKKS scheme as a C library that
+this module calls with ctypes. Lattigo objects stay on the Go side and are named by handles; a Python wrapper frees its
+handle when it is garbage-collected.
 
 What this module adds to Lattigo is the same as for SEAL (see ``_rns`` and ``seal``):
 

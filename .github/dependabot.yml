@@ -1,13 +1,8 @@
-# Weekly update pull requests for the GitHub Actions used by the workflows and for the Go modules of the Lattigo
-# bridge (Lattigo itself included). Python dependencies have no upper bounds; their latest releases are tested
-# every week by the "latest" job of ci.yml.
+# Weekly update pull requests for the GitHub Actions used by the workflows. Python dependencies have no upper bounds;
+# their latest releases are tested every week by the "latest" jobs of ci.yml.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
-    schedule:
-      interval: weekly
-  - package-ecosystem: gomod
-    directory: /native/lattigo
     schedule:
       interval: weekly

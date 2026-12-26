@@ -147,8 +147,7 @@ jobs:
         run: .github/run-tests.sh
 
   lattigo:
-    # The Lattigo backend: the bridge (native/lattigo) is built from source with Go and the platform's C compiler,
-    # installed as the ckksml-lattigo package, and the tests run with it as the default backend.
+    # The Lattigo backend
     strategy:
       fail-fast: false
       matrix:
@@ -168,23 +167,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: native/lattigo/go.mod
-          cache-dependency-path: native/lattigo/go.sum
-      - name: C compiler for cgo (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          echo "C:/msys64/ucrt64/bin" >> "$GITHUB_PATH"
-          C:/msys64/usr/bin/pacman.exe -S --noconfirm --needed mingw-w64-ucrt-x86_64-gcc
       - name: Install
         shell: bash
         run: |
           python -m pip install --upgrade pip
-          pip install ./native/lattigo
-          pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[${{ matrix.extras }}]"
-          python -c "import ckksml_lattigo; print(ckksml_lattigo.library_path())"
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[lattigo,${{ matrix.extras }}]"
           pip freeze
       - name: Tests
         shell: bash

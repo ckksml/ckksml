@@ -10,6 +10,3 @@ dist/
 deploy/
 keys/
 *.bin
-
-# Go modules vendored to build native/lattigo offline
-native/lattigo/vendor/
