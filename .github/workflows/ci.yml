@@ -177,6 +177,38 @@ jobs:
         shell: bash
         run: .github/run-tests.sh
 
+  engine:
+    # The experimental ckksml-engine backend, built from its repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, extras: "xgboost,torch,test" }
+          - { os: windows-2025, extras: "xgboost,torch,test" }
+          - { os: macos-26, extras: "xgboost,torch,test" }
+          - { os: macos-26-intel, extras: "xgboost,test" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    name: ckksml-engine backend (${{ matrix.os }})
+    env:
+      CKKSML_BACKEND: ckksml-engine
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          python -m pip install --upgrade pip
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[${{ matrix.extras }}]"
+          pip install git+https://github.com/enkando/ckksml-engine
+          pip freeze
+      - name: Tests
+        shell: bash
+        run: .github/run-tests.sh
+
   seal:
     # The Microsoft SEAL backend; tests deeper than SEAL allows are skipped.
     strategy:
