@@ -16,7 +16,7 @@ from ckksml.ckks.libraries import PREFERENCE
 from ckksml.deployment import FHEModelClient, FHEModelDev, FHEModelServer
 
 INSTALLED = available_backends()
-HAS_SEAL = importlib.util.find_spec("seal") is not None
+HAS_SEAL = any(importlib.util.find_spec(name) is not None for name in ("ckksml_seal", "seal"))
 
 
 def _params(backend):
@@ -108,7 +108,7 @@ def test_default_backend_follows_the_environment(monkeypatch):
     assert default_backend() in INSTALLED
 
 
-@pytest.mark.skipif(not HAS_SEAL, reason="seal-python is not installed")
+@pytest.mark.skipif(not HAS_SEAL, reason="neither ckksml-seal nor seal-python is installed")
 def test_seal_refuses_what_it_does_not_support(binary_data):
     Xtr, _, ytr, _ = binary_data
     for bad in ({"scaling_technique": "FIXEDAUTO"}, {"key_switch_technique": "BV"},
@@ -220,7 +220,7 @@ def test_payloads_of_another_backend_are_refused(binary_data, tmp_path):
         FHEModelServer(paths[b]).run(client.encrypt_serialize(Xte[:2]), client.get_serialized_evaluation_keys())
 
 
-@pytest.mark.skipif(not HAS_SEAL, reason="seal-python is not installed")
+@pytest.mark.skipif(not HAS_SEAL, reason="neither ckksml-seal nor seal-python is installed")
 def test_seal_scales_stay_close_to_the_target():
     from ckksml.ckks.libraries.seal import _chain
 
@@ -234,7 +234,7 @@ def test_seal_scales_stay_close_to_the_target():
     assert lib.ring_dim(CKKSParams.insecure_test(ring_dim=1 << 15, backend="seal"), 56, 40) is None
 
 
-@pytest.mark.skipif(not HAS_SEAL, reason="seal-python is not installed")
+@pytest.mark.skipif(not HAS_SEAL, reason="neither ckksml-seal nor seal-python is installed")
 def test_seal_says_when_a_model_is_too_deep(iris_data):
     Xtr, _, ytr, _ = iris_data
     params = dict(CKKSParams.insecure_test(ring_dim=1 << 15).to_dict(), backend="seal")
@@ -392,7 +392,7 @@ def test_fhe_plan_compares_the_installed_backends(binary_data):
     assert not hasattr(m.fhe_circuit_.context.lib, "secret_key") or not m.fhe_circuit_.context.lib.has_keys
 
 
-@pytest.mark.skipif(importlib.util.find_spec("seal") is None, reason="needs seal-python")
+@pytest.mark.skipif(not HAS_SEAL, reason="needs seal-python or ckksml-seal")
 def test_fhe_plan_explains_a_backend_that_cannot_run_the_model(binary_data):
     deep = [b for b in ("openfhe", "lattigo") if b in available_backends()]
     if not deep:

@@ -28,7 +28,7 @@ from .base import CKKSLibrary, LibraryContext
 #: name -> (module, class, modules of which one must be importable, environment variable that also counts)
 _REGISTRY = {
     "openfhe": ("ckksml.ckks.libraries.openfhe", "OpenFHELibrary", ("ckksml_openfhe", "openfhe"), None),
-    "seal": ("ckksml.ckks.libraries.seal", "SEALLibrary", ("seal",), None),
+    "seal": ("ckksml.ckks.libraries.seal", "SEALLibrary", ("ckksml_seal", "seal"), None),
     "lattigo": ("ckksml.ckks.libraries.lattigo", "LattigoLibrary", ("ckksml_lattigo",), "CKKSML_LATTIGO_LIBRARY"),
 }
 

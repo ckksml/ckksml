@@ -1,4 +1,5 @@
-"""Microsoft SEAL, through the ``seal-python`` bindings (wheels for Linux x86-64, macOS on Apple silicon, Windows).
+"""Microsoft SEAL, through the SEAL-Python bindings: the ``ckksml-seal`` package (module ``ckksml_seal``) when it is
+installed, otherwise ``seal-python`` (module ``seal``; wheels for Linux x86-64, macOS on Apple silicon, Windows).
 
 SEAL gives the CKKS primitives and leaves the rest to the application, which this module provides:
 
@@ -20,6 +21,7 @@ thread, no bootstrapping. Models that need more depth fail at ``compile`` with a
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import struct
 from collections.abc import Sequence
@@ -45,12 +47,22 @@ _MAGIC = b"CKKSML-SEAL1\n"
 _seal = None
 
 
+def _distribution() -> str:
+    return "ckksml-seal" if importlib.util.find_spec("ckksml_seal") is not None else "seal-python"
+
+
 def _module():
+    # one of the two builds only: they register the same C++ types, which pybind11 refuses the second time
     global _seal
     if _seal is None:
         try:
-            import seal
+            if _distribution() == "ckksml-seal":
+                import ckksml_seal as seal
+            else:
+                import seal
         except ImportError as exc:
+            if _distribution() == "ckksml-seal":
+                raise ImportError(f"ckksml-seal is installed but does not load: {exc}") from exc
             raise ImportError("The seal backend needs Microsoft SEAL's Python bindings: pip install seal-python "
                               "(wheels for Linux x86-64, macOS on Apple silicon and Windows, CPython 3.8 to 3.14)"
                               ) from exc
@@ -70,8 +82,11 @@ def _chain(ring_dim: int, depth: int, scale_bits: int,
 # ----------------------------------------------------------------------------- library
 class SEALLibrary(CKKSLibrary):
     name = "seal"
-    distribution = "seal-python"
     security_levels = frozenset(SECURITY)
+
+    @property
+    def distribution(self) -> str:
+        return _distribution()
 
     def load(self):
         return _module()
@@ -80,7 +95,7 @@ class SEALLibrary(CKKSLibrary):
         from importlib.metadata import PackageNotFoundError, version
 
         try:
-            return version("seal-python")
+            return version(self.distribution)
         except PackageNotFoundError:
             return "unknown"
 

@@ -17,7 +17,7 @@
   (256 rows) runs in 2.7 s, against 20.6 s on one core and 7.8 s with OpenFHE on 16 cores.
 - The polynomial approximations, the Chebyshev coefficients and the sign designs no longer depend on the
   installed library, so a model compiles to the same program on every backend.
-- OpenFHE is also loaded from the `ckksml-openfhe` wheels when they are installed.
+- OpenFHE and SEAL are also loaded from the `ckksml-openfhe` and `ckksml-seal` wheels when they are installed.
 - Key generation checks the memory the evaluation keys need (SEAL and Lattigo) and raises a `MemoryError`
   above 75% of the physical memory instead of letting the machine swap; `CKKSML_SKIP_MEMORY_CHECK=1` turns the
   check off.
