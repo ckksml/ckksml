@@ -295,6 +295,7 @@ def test_dictionary_learning_uses_alpha(multiclass_data):
 
 
 def test_activation_parameters_are_kept():
+    pytest.importorskip("torch")
     import torch.nn as nn
 
     from ckksml.ckks.approx import get_function
@@ -340,6 +341,7 @@ def test_soft_voting_with_modified_huber(binary_data):
 
 # ------------------------------------------------------------------ one module per library
 def test_libraries_are_separate_modules():
+    pytest.importorskip("torch")
     import ckksml.torch as ct
     import ckksml.xgboost as cx
 

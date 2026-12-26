@@ -3,7 +3,7 @@
 =========  ===================  ==================================================================================
 name       pip package          notes
 =========  ===================  ==================================================================================
-openfhe    ckksml-openfhe       the default; every model, every parameter, rings up to 2^17
+openfhe    openfhe              the default; every model, every parameter, rings up to 2^17
            (or openfhe)
 seal       seal-python          Microsoft SEAL; Linux, macOS and Windows wheels; rings up to 2^15 (about 20
                                 levels), 128/192/256-bit classical security, no sparse packing in the library

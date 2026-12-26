@@ -7,11 +7,19 @@ import zipfile
 import numpy as np
 import pytest
 from conftest import FAST
-from torch import nn
 
 import ckksml.sklearn as cs
-import ckksml.torch as ct
 from ckksml.deployment import FHEModelClient, FHEModelDev, FHEModelServer, _pack, _unpack
+
+
+def _network():
+    pytest.importorskip("torch")
+    from torch import nn
+
+    from ckksml.torch import NeuralNetClassifier
+
+    return NeuralNetClassifier(ckks_params=FAST, module__n_layers=2, module__n_hidden_neurons_multiplier=0.5,
+                               module__activation_function=nn.Tanh, max_epochs=20, random_state=0)
 
 
 def _roundtrip(model, X, tmp_path):
@@ -26,8 +34,7 @@ def _roundtrip(model, X, tmp_path):
 @pytest.mark.parametrize("make", [
     lambda: cs.LogisticRegression(ckks_params=FAST, fhe_output="proba"),
     lambda: cs.RandomForestClassifier(ckks_params=FAST, n_estimators=3, max_depth=3, n_bits=4, random_state=0),
-    lambda: ct.NeuralNetClassifier(ckks_params=FAST, module__n_layers=2, module__n_hidden_neurons_multiplier=0.5,
-                                   module__activation_function=nn.Tanh, max_epochs=20, random_state=0),
+    _network,
 ])
 def test_client_server_roundtrip(make, binary_data, tmp_path):
     Xtr, Xte, ytr, _ = binary_data

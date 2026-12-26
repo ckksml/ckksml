@@ -3,10 +3,13 @@
 import numpy as np
 import pytest
 from conftest import FAST, too_deep_for_seal
-from torch import nn
 
-import ckksml.torch as ct
-from ckksml.torch import Poly2, Square
+pytest.importorskip("torch")  # no wheels for Intel Macs
+
+from torch import nn  # noqa: E402
+
+import ckksml.torch as ct  # noqa: E402
+from ckksml.torch import Poly2, Square  # noqa: E402
 
 
 def _agree(a, b):

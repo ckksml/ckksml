@@ -97,7 +97,12 @@ jobs:
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           tag="$image:${GITHUB_REF_NAME#v}-${{ matrix.arch }}"
-          docker build -t "$tag" .
+          # the registry of the base image sometimes answers 429 (too many requests); finished layers are cached
+          for attempt in 1 2 3 4; do
+            docker build -t "$tag" . && break
+            [ "$attempt" -lt 4 ] || exit 1
+            sleep $((attempt * 30))
+          done
           docker push "$tag"
 
   image-manifest:

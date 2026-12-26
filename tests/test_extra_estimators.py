@@ -18,7 +18,6 @@ from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 
 import ckksml.sklearn as cs
-import ckksml.torch as ct
 
 
 # ---------------------------------------------------------------------------------- data
@@ -323,12 +322,14 @@ def test_packed_mlp_regressor_and_execute(data):
 
 
 def test_packed_torch_network_poly2(data):
+    pytest.importorskip("torch")
     from ckksml.nn import Poly2
+    from ckksml.torch import NeuralNetClassifier
 
     Xtr, Xte, ytr, _ = data["binary"]
-    m = ct.NeuralNetClassifier(module__n_layers=3, module__n_hidden_neurons_multiplier=0.5,
-                               module__activation_function=Poly2, max_epochs=30, random_state=0,
-                               packing="neuron", ckks_params=FAST).fit(Xtr, ytr)
+    m = NeuralNetClassifier(module__n_layers=3, module__n_hidden_neurons_multiplier=0.5,
+                            module__activation_function=Poly2, max_epochs=30, random_state=0,
+                            packing="neuron", ckks_params=FAST).fit(Xtr, ytr)
     m.compile(np.vstack([Xtr, Xte]))
     ref = m.sklearn_model_.decision_function(Xte)
     np.testing.assert_allclose(m.decision_function(Xte, fhe="simulate"), ref, rtol=1e-6, atol=1e-6 * np.abs(ref).max())

@@ -1,9 +1,9 @@
 """Loads OpenFHE once for the whole package, and explains what to do when it cannot be loaded.
 
-Two builds of the OpenFHE Python bindings are accepted. ``ckksml-openfhe`` (module ``ckksml_openfhe``) has standard
-wheels for Linux x86-64 and ARM64 and for macOS, and is the one ckksml depends on. The official ``openfhe`` package
+Two builds of the OpenFHE Python bindings are accepted. The official ``openfhe`` package, which ckksml depends on,
 holds binaries built for Linux x86-64 and CPython 3.12 or 3.13 only; its 3.12 wheel is tagged for any platform, so
-pip installs it elsewhere too, and the failure only shows when the binary is loaded.
+pip installs it elsewhere too, and the failure only shows when the binary is loaded. ``ckksml-openfhe`` (module
+``ckksml_openfhe``) is the same library in wheels for more systems, and is used when it is installed.
 """
 
 import ctypes
@@ -15,13 +15,6 @@ import sys
 from ._threads import openfhe_threads
 
 _PYPI_BUILD = "Linux x86-64 with CPython 3.12 or 3.13"
-_PORTABLE_BUILD = ("Linux x86-64 and ARM64 (glibc 2.28 or later), macOS 14 or later on Apple silicon and macOS 15 "
-                   "or later on Intel, with CPython 3.12 to 3.14")
-
-
-def _supported() -> bool:
-    return (sys.platform == "linux" and platform.machine() in ("x86_64", "AMD64")
-            and sys.version_info[:2] in ((3, 12), (3, 13)))
 
 
 def _preload_openmp() -> None:
@@ -49,13 +42,13 @@ def _preload_openmp() -> None:
 
 def _message(exc: BaseException) -> str:
     here = f"{platform.system()} {platform.machine()} with Python {platform.python_version()}"
+    advice = f"The openfhe package on PyPI is built for {_PYPI_BUILD}. "
     if sys.platform == "win32":
-        advice = ("OpenFHE does not run on Windows natively: use WSL 2 (wsl --install -d Ubuntu-24.04 in "
-                  "PowerShell), then pip install ckksml inside it.")
+        advice += ("On Windows, use the SEAL backend (pip install seal-python), or run ckksml in WSL 2 "
+                   "(wsl --install -d Ubuntu-24.04 in PowerShell).")
     else:
-        advice = (f"Install it with pip install ckksml-openfhe, which has wheels for {_PORTABLE_BUILD}. Elsewhere, "
-                  "use the Docker image: docker run --rm -it -v \"$PWD:/work\" ghcr.io/ckksml/ckksml "
-                  "python my_script.py.")
+        advice += ("On other systems, use another CKKS backend or the Docker image: docker run --rm -it "
+                   "-v \"$PWD:/work\" ghcr.io/ckksml/ckksml python my_script.py.")
     return (f"ckksml could not load OpenFHE ({type(exc).__name__}: {exc}). This system is {here}. {advice} "
             "See https://github.com/ckksml/ckksml#platforms.")
 
@@ -72,9 +65,6 @@ def _load():
         import openfhe
         return openfhe
     except (ImportError, OSError) as exc:  # missing package, or a binary built for another platform
-        if importlib.util.find_spec("openfhe") is not None and _supported():
-            raise ImportError(_message(exc) + " The official openfhe package on PyPI is built for "
-                              f"{_PYPI_BUILD}.") from exc
         raise ImportError(_message(exc)) from exc
 
 

@@ -53,7 +53,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build the image (its last step imports the three modules)
-        run: docker build -t ckksml:test .
+        # the registry of the base image sometimes answers 429 (too many requests); finished layers are cached
+        run: |
+          for attempt in 1 2 3 4; do
+            docker build -t ckksml:test . && exit 0
+            sleep $((attempt * 30))
+          done
+          exit 1
       - name: Encrypted round trip in the image
         run: |
           docker run --rm ckksml:test python -c "
@@ -111,9 +117,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS is left out until GitHub assigns macOS runners to this account (its jobs have stayed queued);
-        # both backends are meant for macos-15 as well.
-        os: [ubuntu-24.04, windows-2025]
+        # macOS on Intel: GitHub's Apple silicon runners are often out of capacity and cancel the job. PyTorch has
+        # no wheels for Intel Macs, so its tests are skipped there.
+        include:
+          - { os: ubuntu-24.04, extras: "xgboost,torch,test" }
+          - { os: windows-2025, extras: "xgboost,torch,test" }
+          - { os: macos-26-intel, extras: "xgboost,test" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     name: lattigo backend (${{ matrix.os }})
@@ -139,7 +148,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install ./native/lattigo
-          pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[xgboost,torch,test]"
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[${{ matrix.extras }}]"
           python -c "import ckksml_lattigo; print(ckksml_lattigo.library_path())"
           pip freeze
       - name: Tests
@@ -163,8 +172,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS is left out until GitHub assigns macOS runners to this account (its jobs have stayed queued);
-        # both backends are meant for macos-15 as well.
+        # macOS is left out: seal-python has wheels for Apple silicon only, whose GitHub runners are often out of
+        # capacity and cancel the job.
         include:
           - { os: ubuntu-24.04, python: "3.14" }
           - { os: windows-2025, python: "3.13" }

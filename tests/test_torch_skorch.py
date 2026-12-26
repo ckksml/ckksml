@@ -6,15 +6,17 @@ import copy
 
 import numpy as np
 import pytest
-import torch
-import torch.nn.functional as F
 from conftest import FAST, SEAL_DEFAULT
-from torch import nn
 
 from ckksml.deployment import FHEModelClient, FHEModelDev, FHEModelServer
-from ckksml.torch import NeuralNetClassifier, NeuralNetRegressor, Poly2, Square
 
+torch = pytest.importorskip("torch")  # no wheels for Intel Macs
 skorch = pytest.importorskip("skorch")
+
+import torch.nn.functional as F  # noqa: E402
+from torch import nn  # noqa: E402
+
+from ckksml.torch import NeuralNetClassifier, NeuralNetRegressor, Poly2, Square  # noqa: E402
 
 
 def _agree(a, b):
