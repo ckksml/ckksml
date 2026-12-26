@@ -56,11 +56,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build the image (its last step imports the three modules)
-        # the registry of the base image sometimes answers 429 (too many requests); finished layers are cached
+        # a registry sometimes answers 429 (too many requests), so each attempt takes the base image from another one
         run: |
-          for attempt in 1 2 3 4; do
-            docker build -t ckksml:test . && exit 0
-            sleep $((attempt * 30))
+          for base in public.ecr.aws/ubuntu/ubuntu mirror.gcr.io/library/ubuntu docker.io/library/ubuntu; do
+            docker build --build-arg "BASE_IMAGE=$base:24.04" -t ckksml:test . && exit 0
+            sleep 20
           done
           exit 1
       - name: Encrypted round trip in the image

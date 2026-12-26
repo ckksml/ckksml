@@ -97,12 +97,13 @@ jobs:
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           tag="$image:${GITHUB_REF_NAME#v}-${{ matrix.arch }}"
-          # the registry of the base image sometimes answers 429 (too many requests); finished layers are cached
-          for attempt in 1 2 3 4; do
-            docker build -t "$tag" . && break
-            [ "$attempt" -lt 4 ] || exit 1
-            sleep $((attempt * 30))
+          # a registry sometimes answers 429 (too many requests), so each attempt takes the base image from another one
+          built=
+          for base in public.ecr.aws/ubuntu/ubuntu mirror.gcr.io/library/ubuntu docker.io/library/ubuntu; do
+            docker build --build-arg "BASE_IMAGE=$base:24.04" -t "$tag" . && built=1 && break
+            sleep 20
           done
+          [ -n "$built" ]
           docker push "$tag"
 
   image-manifest:

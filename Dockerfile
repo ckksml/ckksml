@@ -5,8 +5,10 @@
 #   docker build -t ckksml .
 #   docker run --rm -it -v "$PWD:/work" ckksml python my_script.py
 
-# Canonical's Ubuntu image from the public AWS registry, the same image as ubuntu:24.04 on Docker Hub
-FROM public.ecr.aws/ubuntu/ubuntu:24.04
+# Canonical's Ubuntu image from the public AWS registry, the same as ubuntu:24.04 on Docker Hub. If the registry
+# refuses (429, too many requests): --build-arg BASE_IMAGE=ubuntu:24.04
+ARG BASE_IMAGE=public.ecr.aws/ubuntu/ubuntu:24.04
+FROM ${BASE_IMAGE}
 LABEL org.opencontainers.image.source="https://github.com/kanokobo/ckksml" \
       org.opencontainers.image.description="ckksml: encrypted inference for scikit-learn, XGBoost and PyTorch models with CKKS homomorphic encryption" \
       org.opencontainers.image.licenses="BSD-3-Clause"
