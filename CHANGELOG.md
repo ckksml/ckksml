@@ -69,7 +69,7 @@ First release candidate.
 ### Platforms
 - `pip install ckksml` on Linux x86-64 with Python 3.12 or 3.13 (PyPI has `openfhe` for these); Windows through
   WSL 2. ckksml loads the OpenMP runtime that the `openfhe` package ships, so no link to `libgomp.so.1` is needed.
-- Docker image `ghcr.io/ckksml/ckksml` for x86-64 and ARM64, native on macOS with Apple silicon; on ARM64,
+- Docker image `ghcr.io/kanokobo/ckksml` for x86-64 and ARM64, native on macOS with Apple silicon; on ARM64,
   OpenFHE is compiled from source (`Dockerfile`).
 - pip takes `openfhe` from PyPI only on Linux x86-64, where its package works. Elsewhere `import ckksml` stops
   with a message that names the platform and the way to run ckksml on it.

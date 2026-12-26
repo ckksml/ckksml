@@ -51,11 +51,11 @@ def _message(exc: BaseException) -> str:
                   'pip install "openfhe==1.6.1.0.22.4".')
     else:
         advice = ("Use the Docker image, which runs natively on x86-64 and ARM64 (Apple silicon included): "
-                  "docker run --rm -it -v \"$PWD:/work\" ghcr.io/ckksml/ckksml python my_script.py. "
+                  "docker run --rm -it -v \"$PWD:/work\" ghcr.io/kanokobo/ckksml python my_script.py. "
                   "On Windows, ckksml also runs inside WSL 2 with Ubuntu 24.04.")
     return (f"ckksml could not load OpenFHE ({type(exc).__name__}: {exc}). The openfhe package on PyPI is built "
             f"for {_PYPI_BUILD}, and this system is {here}. {advice} "
-            "See https://github.com/ckksml/ckksml#platforms.")
+            "See https://github.com/kanokobo/ckksml#platforms.")
 
 
 with openfhe_threads():

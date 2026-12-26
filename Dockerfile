@@ -1,5 +1,5 @@
 # ckksml in a container, for x86-64 and ARM64: the way to use it on macOS (Apple silicon included) and on Windows
-# without WSL. The published image is ghcr.io/ckksml/ckksml; to build it yourself:
+# without WSL. The published image is ghcr.io/kanokobo/ckksml; to build it yourself:
 #
 #   docker build -t ckksml .
 #   docker run --rm -it -v "$PWD:/work" ckksml python my_script.py
@@ -48,7 +48,7 @@ RUN apt-get update \
     && python -c "import openfhe; print('openfhe', openfhe.__file__)"
 
 FROM openfhe-${TARGETARCH}
-LABEL org.opencontainers.image.source="https://github.com/ckksml/ckksml" \
+LABEL org.opencontainers.image.source="https://github.com/kanokobo/ckksml" \
       org.opencontainers.image.description="ckksml: encrypted inference for scikit-learn, XGBoost and PyTorch models with CKKS (OpenFHE)" \
       org.opencontainers.image.licenses="BSD-3-Clause"
 COPY . /src

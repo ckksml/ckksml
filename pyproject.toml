@@ -40,12 +40,12 @@ test = ["pytest", "pandas"]
 dev = ["pytest", "pandas", "ruff", "build", "twine"]
 
 [project.urls]
-Repository = "https://github.com/ckksml/ckksml"
+Repository = "https://github.com/kanokobo/ckksml"
 Homepage = "https://ckksml.org"
 Documentation = "https://ckksml.org"
-"Design notes" = "https://github.com/ckksml/ckksml/blob/main/DESIGN.md"
-Changelog = "https://github.com/ckksml/ckksml/blob/main/CHANGELOG.md"
-Issues = "https://github.com/ckksml/ckksml/issues"
+"Design notes" = "https://github.com/kanokobo/ckksml/blob/main/DESIGN.md"
+Changelog = "https://github.com/kanokobo/ckksml/blob/main/CHANGELOG.md"
+Issues = "https://github.com/kanokobo/ckksml/issues"
 
 [tool.setuptools.dynamic]
 version = { attr = "ckksml.version.__version__" }
