@@ -290,8 +290,10 @@ class EngineBackend(Backend):
         """The sum of ``sign * x`` over pairs ``(x, sign)``."""
         level = min(x.level for x, _ in values)
         out = PendingSum(level)
-        for x, sign in values:
-            if isinstance(x, PendingSum) and x.fits(level, sign):
+        # decided before any term moves: in x + x, both do
+        moves = [isinstance(x, PendingSum) and x.fits(level, sign) for x, sign in values]
+        for (x, sign), move in zip(values, moves):
+            if move:
                 x.used = True
                 out.pairs += x.pairs
                 out.terms += x.terms

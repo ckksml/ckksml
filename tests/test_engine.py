@@ -150,6 +150,11 @@ def test_a_sum_is_computed_once():
     result, = backend.ready([total])
     assert calls == ["sum"] and backend.ready([total])[0] is result
     np.testing.assert_allclose(ctx.decrypt(result, 4), 16.5, atol=1e-6)
+    calls.clear()
+    product = backend.square(values[1])
+    doubled, = backend.ready([backend.sub(backend.add(product, product), 1.0)])
+    assert calls == ["sum", "add_number"]
+    np.testing.assert_allclose(ctx.decrypt(doubled, 4), 7.0, atol=1e-6)
     before = len(ctx.lib.plaintexts)
     weights = np.arange(4.0)
     for _ in range(2):                   # the constants stay encoded for the next prediction
