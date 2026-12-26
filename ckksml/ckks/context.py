@@ -4,7 +4,9 @@ Parameter selection (``scaling_mod_size="auto"``): the ring dimension N dominate
 homomorphic operation (each op is O(N * levels)), and N is forced up by the total modulus size
 log2(Q) = first_mod + depth * scale (+ key-switching modulus) for a given security level. For the
 exact depth of the program we therefore try each candidate scale (largest first) and keep the
-largest scale that still gives the *smallest* secure N: maximum precision at minimum cost.
+largest scale that still gives the *smallest* secure N: maximum precision at minimum cost. The results of
+several data owners carry the noise that hides their key shares, far above the usual one, so for them the
+largest scale is kept whatever the ring.
 
 The context does not depend on the CKKS library: it asks the library chosen by ``CKKSParams.backend``
 (``ckksml.ckks.libraries``) for the ring dimensions and delegates keys, encryption and serialization to
@@ -12,6 +14,7 @@ the library's context.
 """
 
 import time
+import warnings
 from collections.abc import Iterable
 from types import SimpleNamespace
 
@@ -32,9 +35,31 @@ def headroom_bits(max_abs_value: float) -> int:
     return int(np.ceil(np.log2(max(float(max_abs_value), 1.0) * 4.0))) + 1
 
 
+#: log2 of the standard deviation of the noise in each share of a decryption by several data owners
+FLOODING_BITS = 30.0
+
+
+def shared_decryption_error(scale_bits: float, ring_dim: int, n_parties: int = 2,
+                            flooding_bits: float = FLOODING_BITS) -> float:
+    """Standard deviation of the error that the shares of ``n_parties`` data owners leave in a decrypted value."""
+    return float(2.0 ** (flooding_bits - scale_bits) * np.sqrt(n_parties * ring_dim / 2))
+
+
 def select_scale(params: CKKSParams, depth: int, max_abs_value: float = 1.0,
                  library: CKKSLibrary | None = None) -> dict[str, int]:
     """Pick (scale, ring_dim) for a given depth and value magnitude (see module docstring)."""
+    chosen = _select_scale(params, depth, max_abs_value, library)
+    if params.multiparty:
+        error = shared_decryption_error(chosen["scale"], chosen["ring_dim"])
+        # max_abs_value bounds the worst case, several times the usual results
+        if error > 0.001 * max(float(max_abs_value), 1.0):
+            warnings.warn(f"The noise that hides the key shares of the data owners leaves errors of about {error:.2g} "
+                          f"in the results at a scale of {chosen['scale']} bits. Use a larger scaling_mod_size, or a "
+                          "model of smaller depth if no ring allows it.", UserWarning, stacklevel=2)
+    return chosen
+
+
+def _select_scale(params: CKKSParams, depth: int, max_abs_value: float, library: CKKSLibrary | None) -> dict[str, int]:
     lib = library or get_library(params.backend)
     max_scale = params.first_mod_size - headroom_bits(max_abs_value)
     if params.scaling_mod_size != "auto":
@@ -60,8 +85,9 @@ def select_scale(params: CKKSParams, depth: int, max_abs_value: float = 1.0,
                          + (" or the openfhe or lattigo backend, which have larger rings" if lib.name == "seal"
                             else ""))
     for s in reversed(scales):
-        if lib.ring_dim(params, depth, s) == n_min:
-            return {"scale": s, "ring_dim": n_min}
+        ring = lib.ring_dim(params, depth, s)
+        if ring == n_min or (params.multiparty and ring is not None):
+            return {"scale": s, "ring_dim": ring}
     raise AssertionError("unreachable: the smallest scale fits n_min")
 
 

@@ -5,9 +5,10 @@ import pytest
 
 from ckksml import CKKSParams
 from ckksml.ckks import available_backends
+from ckksml.ckks.context import shared_decryption_error
 from ckksml.deployment import FHEModelDev, _pack, _unpack
 from ckksml.multiparty import MultipartyClient, MultipartyServer
-from ckksml.sklearn import LogisticRegression, MLPClassifier, RandomForestClassifier
+from ckksml.sklearn import LinearRegression, LogisticRegression, MLPClassifier, RandomForestClassifier
 
 pytestmark = pytest.mark.skipif("lattigo" not in available_backends(), reason="any-lattigo is not installed")
 
@@ -139,3 +140,29 @@ def test_requests_from_several_threads_keep_their_keys(binary_data, tmp_path):
     expected = model.predict_proba(Xte[:8], fhe="simulate")
     for _, p in results:
         np.testing.assert_allclose(p, expected, atol=1e-3)
+
+
+def test_the_scale_leaves_room_for_the_noise_of_the_shares(tmp_path):
+    rng = np.random.default_rng(0)
+    X = rng.uniform(-1, 1, (300, 4))
+    model = LinearRegression(ckks_params=CKKSParams(backend="lattigo", multiparty=True))  # the secure defaults
+    model.fit(X, X @ [1, -2, 3, 0.5]).compile(X)
+    server, parties = _session(model, tmp_path, n_parties=2)
+    Xs = [rng.uniform(-1, 1, (200, 4)) for _ in parties]
+    _, results = _request(server, parties, Xs)
+    for party, X, result in zip(parties, Xs, results):
+        np.testing.assert_allclose(party.predict(result), model.predict(X), rtol=0, atol=2e-3)
+
+
+def test_the_expected_error_is_the_measured_one_and_a_bad_scale_warns(tmp_path):
+    rng = np.random.default_rng(0)
+    X = rng.uniform(-1, 1, (300, 4))
+    params = CKKSParams.insecure_test(ring_dim=1 << 12, backend="lattigo", multiparty=True, scaling_mod_size=40)
+    model = LinearRegression(ckks_params=params).fit(X, X @ [1, -2, 3, 0.5])
+    with pytest.warns(UserWarning, match="larger scaling_mod_size"):
+        model.compile(X)
+    server, parties = _session(model, tmp_path, n_parties=2)
+    Xs = [rng.uniform(-1, 1, (400, 4)) for _ in parties]
+    _, results = _request(server, parties, Xs)
+    errors = np.concatenate([p.predict(r) - model.predict(X) for p, X, r in zip(parties, Xs, results)])
+    assert 0.5 < np.std(errors) / shared_decryption_error(40, 1 << 12) < 2

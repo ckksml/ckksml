@@ -191,8 +191,9 @@ change. In the sample-major layout the rotations that sum a block bring values o
 slots, so only the slot each result is read from belongs to a sample. The server multiplies each output by the
 0/1 mask of each owner's result slots (the one extra level of a multiparty model), and the owners switch each
 masked output to its owner's own public key with the collective public-key switch, whose shares carry Gaussian
-noise of standard deviation 2^30 by default: the noise hides each owner's key share, and its ratio to the scale
-bounds the precision of the results.
+noise of standard deviation 2^30 by default: the noise hides each owner's key share, and leaves an error of standard
+deviation 2^(30 - scale bits) * sqrt(owners * N / 2) in the results. At a 40-bit scale that is about 0.1, so for these
+models the scale is the largest candidate that a secure ring allows, not the one of the smallest ring.
 
 The Chebyshev coefficients are computed by ckksml with the formula OpenFHE uses (they agree to 1e-15), and the
 sign polynomials are designed against a fixed copy of OpenFHE's depth table, so a model compiles to the same

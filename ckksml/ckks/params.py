@@ -35,7 +35,8 @@ class CKKSParams:
         security_level: one of ``SECURITY_LEVELS`` (HE standard). ``"none"`` is insecure (tests).
         ring_dim: ring dimension N (power of two). ``None`` = smallest secure N.
         scaling_mod_size: bits of each rescaling prime (the CKKS scale Delta). ``"auto"`` tries
-            ``scale_candidates`` (descending) and keeps the largest one giving the smallest N.
+            ``scale_candidates`` (descending) and keeps the largest one giving the smallest N, or, with
+            ``multiparty``, the largest one that any N allows.
         scale_candidates: candidate scales for ``"auto"``. Larger = more precision, more modulus.
         first_mod_size: bits of the first prime q0 (decryption precision headroom).
         scaling_technique: OpenFHE rescaling strategy (FLEXIBLEAUTO is the precise default). SEAL always works

@@ -283,7 +283,7 @@ y0 = parties[0].predict(results[0])                                             
 
 Every owner takes part in each decryption, as the protocol needs. The server must not collude with an owner: an
 allied server could have the owners decrypt another owner's data for its ally. The noise that hides each owner's
-key share costs about three decimal places at the default 40-bit scale (`scaling_mod_size=50` keeps about six).
+key share leaves errors of about 0.0001 in the results; models for several owners use a 50-bit scale for that reason.
 
 ## Security model
 

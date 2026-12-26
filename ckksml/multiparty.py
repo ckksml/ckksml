@@ -27,13 +27,14 @@ results to that party's own key, so each party decrypts its own predictions and 
 Messages are bytes in ckksml's payload format; how they travel between the parties and the server is up to the
 application. Every message names its kind, its backend and its party, and is checked on arrival.
 
-Security model. The parties and the server follow the protocol (semi-honest), and the server does not collude with
-a party: a server allied with party k could ask every party for decryption shares of another party's ciphertexts
-aimed at party k, which no party can tell from its own results. A party alone learns only its own predictions, and
-the server alone learns nothing. The shares of a decryption carry Gaussian noise of standard deviation
-2^noise_flooding_bits, which hides each party's secret key in them and limits the precision of the results to about
-2^(noise_flooding_bits - scale bits) (1e-3 with the default 30 bits and a 40-bit scale; ``scaling_mod_size=50``
-gives about 1e-6). The keys of a party live in its MultipartyClient, for one session.
+Security model. The parties and the server follow the protocol (semi-honest), and the server does not collude
+with a party: a server allied with party k could ask every party for decryption shares of another party's
+ciphertexts aimed at party k, which no party can tell from its own results. A party alone learns only its own
+predictions, and the server alone learns nothing. The shares of a decryption carry Gaussian noise of standard
+deviation 2^noise_flooding_bits, which hides each party's secret key in them. It leaves an error of standard
+deviation 2^(noise_flooding_bits - scale bits) * sqrt(n_parties * ring_dim / 2) in the results: about 1e-4 with
+the default 30 bits, the 50-bit scale chosen for these models and two parties. The keys of a party live in its
+MultipartyClient, for one session.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ import os
 
 import numpy as np
 
+from .ckks.context import FLOODING_BITS
 from .common.utils import to_numpy_2d
 from .deployment import FHEModelClient, FHEModelServer, _check_backend, _pack, _unpack
 
@@ -223,7 +225,7 @@ class MultipartyClient(FHEModelClient):
     decryption shares (see the module documentation for the precision it costs).
     """
 
-    def __init__(self, path_dir: str, party: int, n_parties: int, noise_flooding_bits: float = 30.0):
+    def __init__(self, path_dir: str, party: int, n_parties: int, noise_flooding_bits: float = FLOODING_BITS):
         super().__init__(path_dir)
         _check_multiparty(self.meta)
         if not (isinstance(n_parties, int) and n_parties >= 2 and isinstance(party, int) and 0 <= party < n_parties):
