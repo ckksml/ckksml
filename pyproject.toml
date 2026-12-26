@@ -32,7 +32,7 @@ classifiers = [
 dependencies = [
     "numpy>=2.3",
     "scikit-learn>=1.7",
-    # OpenFHE, the default CKKS library, in the wheels of github.com/kanokobo/any-openfhe: the systems and the
+    # OpenFHE, the default CKKS library, in the wheels of github.com/enkando/any-openfhe: the systems and the
     # Python versions they are built for. Elsewhere ckksml installs without a CKKS library (fhe="simulate" only).
     "any-openfhe>=1.6.2; python_version < '3.15' and sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
     "any-openfhe>=1.6.2; python_version < '3.15' and sys_platform == 'darwin'",
@@ -50,12 +50,12 @@ test = ["pytest", "pandas"]
 dev = ["pytest", "pandas", "ruff", "build", "twine"]
 
 [project.urls]
-Repository = "https://github.com/kanokobo/ckksml"
+Repository = "https://github.com/enkando/ckksml"
 Homepage = "https://ckksml.org"
 Documentation = "https://ckksml.org"
-"Design notes" = "https://github.com/kanokobo/ckksml/blob/main/DESIGN.md"
-Changelog = "https://github.com/kanokobo/ckksml/blob/main/CHANGELOG.md"
-Issues = "https://github.com/kanokobo/ckksml/issues"
+"Design notes" = "https://github.com/enkando/ckksml/blob/main/DESIGN.md"
+Changelog = "https://github.com/enkando/ckksml/blob/main/CHANGELOG.md"
+Issues = "https://github.com/enkando/ckksml/issues"
 
 [tool.setuptools.dynamic]
 version = { attr = "ckksml.version.__version__" }

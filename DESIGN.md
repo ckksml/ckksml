@@ -131,7 +131,7 @@ for L primes; ckksml caps the depth at 24 levels with SEAL even for insecure tes
 would otherwise need gigabytes per rotation key; a model that needs more fails at `compile` with a message that suggests OpenFHE.
 
 Lattigo is used through a C library over it, written in Go and shipped as the
-[`any-lattigo`](https://github.com/kanokobo/any-lattigo) package (one wheel per platform, independent of the
+[`any-lattigo`](https://github.com/enkando/any-lattigo) package (one wheel per platform, independent of the
 Python version). Lattigo objects stay on the Go side behind integer handles; a Python wrapper frees its handle when
 it is collected, and every call holds its operands in local variables until it returns. `lattigo.py` uses the scheme like `seal.py`
 (explicit scales, alignment by a multiplication by 1, generic polynomial algorithms, repeated vectors for small

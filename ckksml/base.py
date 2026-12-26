@@ -591,7 +591,7 @@ class BaseCKKSEstimator(BaseEstimator):
         if not names:
             warnings.warn("No CKKS library is installed, so the model is compiled for fhe='simulate' only; "
                           "encrypted execution needs one (python -m ckksml shows what is installed, and "
-                          "https://github.com/kanokobo/ckksml#platforms how to install one).",
+                          "https://github.com/enkando/ckksml#platforms how to install one).",
                           UserWarning, stacklevel=3)
             return self._build_circuit(program, replace(params, backend=SIMULATION))
         errors: list[tuple[str, Exception]] = []
@@ -606,7 +606,7 @@ class BaseCKKSEstimator(BaseEstimator):
         raise ValueError(
             "None of the installed CKKS libraries can run this model. "
             + " ".join(f"{name}: {exc}" + ("" if str(exc).endswith(".") else ".") for name, exc in errors)
-            + (f" Not installed: {', '.join(missing)} (see https://github.com/kanokobo/ckksml#platforms)." if missing
+            + (f" Not installed: {', '.join(missing)} (see https://github.com/enkando/ckksml#platforms)." if missing
                else "")) from errors[-1][1]
 
     def _build_circuit(self, program, params: CKKSParams | None = None) -> CKKSCircuit | engine.EngineCircuit:

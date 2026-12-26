@@ -73,7 +73,7 @@ def no_library_message() -> str:
     return (f"ckksml found no CKKS library on this system ({platform.system()} {platform.machine()}, Python "
             f"{platform.python_version()}). Install one of them: pip install any-openfhe, any-lattigo or "
             "any-seal (Linux x86-64 and ARM64, Windows x86-64, macOS); or use the Docker image "
-            "ghcr.io/kanokobo/ckksml. See https://github.com/kanokobo/ckksml#platforms.")
+            "ghcr.io/enkando/ckksml. See https://github.com/enkando/ckksml#platforms.")
 
 
 def get_library(name: str | None = None) -> CKKSLibrary:

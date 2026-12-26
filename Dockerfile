@@ -1,5 +1,5 @@
 # ckksml in a container, for x86-64 and ARM64, with its three CKKS backends, XGBoost and PyTorch: for systems the
-# wheels do not cover, or to keep an environment fixed. The published image is ghcr.io/kanokobo/ckksml; to build it
+# wheels do not cover, or to keep an environment fixed. The published image is ghcr.io/enkando/ckksml; to build it
 # yourself:
 #
 #   docker build -t ckksml .
@@ -9,7 +9,7 @@
 # refuses (429, too many requests): --build-arg BASE_IMAGE=ubuntu:24.04
 ARG BASE_IMAGE=public.ecr.aws/ubuntu/ubuntu:24.04
 FROM ${BASE_IMAGE}
-LABEL org.opencontainers.image.source="https://github.com/kanokobo/ckksml" \
+LABEL org.opencontainers.image.source="https://github.com/enkando/ckksml" \
       org.opencontainers.image.description="ckksml: encrypted inference for scikit-learn, XGBoost and PyTorch models with CKKS homomorphic encryption" \
       org.opencontainers.image.licenses="BSD-3-Clause"
 RUN apt-get update \
