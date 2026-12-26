@@ -35,6 +35,8 @@ possible, a script that reproduces the problem. You will get an answer within 14
 - **Bootstrapping (Lattigo).** It uses Lattigo's default circuit at 128-bit security; its precision (about 24
   bits) is below that of a computation without bootstrapping. The bound of the model's values that it needs is
   derived from the calibration data and stays in the server's files.
+- **ckksml-engine is experimental.** This optional backend is our own implementation of CKKS and has had no external
+  review. ckksml never chooses it by itself. Do not use it to protect real data.
 - **No side-channel hardening** beyond what the CKKS libraries provide.
 
 ## Supported versions

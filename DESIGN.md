@@ -30,7 +30,8 @@ ckksml/
   ckks/approx.py       Chebyshev interpolants, composite sign polynomials, depth tables
   ckks/backend.py      Backend operations; NumpyBackend, DepthTracker
   ckks/polynomials.py  generic polynomial algorithms, planned to take few products
-  ckks/libraries/      one module per CKKS library: the interface (base.py), openfhe.py, seal.py, lattigo.py;
+  engine.py            linear models as one instruction of ckksml-engine
+  ckks/libraries/      one module per CKKS library: the interface (base.py), openfhe.py, seal.py, lattigo.py, engine.py;
                        _rns.py, the modulus chain of SEAL and Lattigo
   common/memory.py     physical memory, and the check before key generation
   programs/            encrypted programs, independent of the library a model comes from
@@ -56,7 +57,7 @@ power-basis polynomials, rotations). Three backends execute it:
 | Backend | Used by | Values |
 |---|---|---|
 | `NumpyBackend` | `fhe="simulate"` | numpy vectors of slot values |
-| `OpenFHEBackend`, `SEALBackend`, `LattigoBackend` | `fhe="execute"` | CKKS ciphertexts |
+| `OpenFHEBackend`, `SEALBackend`, `LattigoBackend`, `EngineBackend` | `fhe="execute"` | CKKS ciphertexts |
 | `DepthTracker` | `compile` | number of consumed levels |
 
 Simulation and execution evaluate the same polynomials on the same packed data, so their results
@@ -155,6 +156,18 @@ batches) with two differences:
   used. The number of operations started and not finished is bounded (4 per thread), and so is the memory of
   results not yet used. `CKKSParams(n_threads=...)` or `CKKSML_NUM_THREADS` sets the number of threads (default:
   one per CPU).
+
+ckksml-engine is the project's own backend, written in Rust ([`SPEC.md`](https://github.com/enkando/ckksml-engine/blob/main/SPEC.md)
+describes it). It is experimental and is not in the order of preference, so only `backend="ckksml-engine"` selects it.
+Two parts of ckksml use it:
+
+- `engine.py` hands a linear model that returns scores to the engine as one instruction, planned by the engine.
+- `ckks/libraries/engine.py` runs the other programs. `EngineBackend` returns a `PendingSum` for a product or a
+  sum, and computes it when another operation needs the value. The products, weighted terms and constants of a sum then
+  share one relinearization and one rescaling. `Backend.ready` asks for the values at the end of a program.
+
+The scale of a ciphertext depends only on its level, so operands need no alignment. The engine chooses the ring, and the
+number and size of its special primes, by the estimated cost of a program of the given depth.
 
 Memory is bounded in three places. Before key generation, ckksml estimates the memory of the evaluation keys
 (SEAL and Lattigo) and raises a `MemoryError` when it exceeds 75% of the physical memory, instead of letting the

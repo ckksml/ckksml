@@ -13,7 +13,7 @@ python3.12 -m venv .venv && source .venv/bin/activate
 pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[all-backends,xgboost,torch,dev]"
 ```
 
-`CKKSML_BACKEND=openfhe|lattigo|seal` runs the test suite on one backend; tests deeper than SEAL allows are
+`CKKSML_BACKEND=openfhe|lattigo|seal|ckksml-engine` runs the test suite on one backend; tests deeper than SEAL allows are
 skipped on it.
 
 ## Checks
@@ -25,8 +25,8 @@ python -m pytest -q -m slow    # real 128-bit execution (tens of minutes, severa
 .github/run-tests.sh           # as the CI runs it, one process per file, with less memory
 ```
 
-The CI runs the lint and the test suite on OpenFHE, SEAL and Lattigo, on Linux, Windows and macOS, and installs the
-built package with its three backends on a clean machine of each system. On Linux the suite runs with the oldest
+The CI runs the lint and the test suite on OpenFHE, SEAL, Lattigo and ckksml-engine, on Linux, Windows and macOS, and installs the
+built package with OpenFHE, SEAL and Lattigo on a clean machine of each system. On Linux the suite runs with the oldest
 supported versions of the dependencies (`.github/constraints-oldest.txt`) and with their latest releases, also every
 week, so that a new release of scikit-learn, XGBoost or PyTorch is tested before users meet it. A change that needs a
 newer minimum version raises the bound in `pyproject.toml` and the pin in `constraints-oldest.txt` together.

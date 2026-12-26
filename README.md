@@ -26,7 +26,9 @@ Encrypted inference for scikit-learn, XGBoost and PyTorch models with the CKKS h
 ckksml evaluates trained models on encrypted data. The client encrypts its samples, the server computes the
 predictions on the ciphertexts, and only the client can decrypt the result. The cryptography comes from
 [OpenFHE](https://github.com/openfheorg/openfhe-development), [Lattigo](https://github.com/tuneinsight/lattigo)
-or [Microsoft SEAL](https://github.com/microsoft/SEAL), with the same compiled model on each.
+or [Microsoft SEAL](https://github.com/microsoft/SEAL), with the same compiled model on each. The project also develops
+an engine of its own, [ckksml-engine](https://github.com/enkando/ckksml-engine), made for these models and still
+[experimental](#our-own-engine).
 
 Every ckksml model is a scikit-learn estimator with the class name and the parameters of the model it wraps.
 Encryption adds a `compile` step and an `fhe` argument to the prediction methods, and ckksml chooses the
@@ -203,6 +205,33 @@ model.fhe_circuit_.describe()["bootstrapping"]   # levels between bootstraps, bo
 `CKKSParams(bootstrapping=True)` bootstraps any model and `False` never; the default bootstraps only a model that no
 ring can hold, since each bootstrap takes seconds. A
 deployment records its backend, and the client and the server must use the same one.
+
+### Our own engine
+
+[ckksml-engine](https://github.com/enkando/ckksml-engine) is a CKKS engine that we write in Rust for ckksml. The three
+libraries above serve any computation and receive one operation at a time. The engine only runs machine learning models,
+and uses what ckksml knows about them:
+
+- a linear model that returns scores is a single instruction;
+- in the other models, a whole sum of products costs as much as one product;
+- encryption uses the secret key, so a new ciphertext is half as large;
+- the inner loops use AVX-512, AVX2 or NEON when the processor has them.
+
+It runs the models of ckksml on Linux, Windows and macOS, except those that need bootstrapping. In the
+[benchmark](https://github.com/enkando/ckksml-engine/blob/main/benchmarks/models.py) of its repository, an RBF support
+vector machine, a decision tree, a random forest, a small neural network and an encrypted label were computed faster on
+the server than with the other three backends, on the x86-64 and ARM machines where we timed them.
+
+**It is experimental.** The cryptography has had no external review, so do not protect real data with it. ckksml never
+chooses it by itself. It has no published package yet: with [Rust](https://rustup.rs) installed,
+
+```bash
+pip install git+https://github.com/enkando/ckksml-engine git+https://github.com/enkando/ckksml
+```
+
+```python
+model = LogisticRegression(ckks_params=CKKSParams(backend="ckksml-engine"))
+```
 
 ## Supported models
 
