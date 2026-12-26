@@ -21,7 +21,7 @@ from .programs.linear import LinearProgram
 NAME = "ckksml-engine"
 
 #: largest error of a score, relative to the largest score the input ranges allow (absolute below 1)
-PRECISION = 1e-6
+PRECISION = 1e-9
 
 _SECURITY = {"128_classic": 128, "192_classic": 192, "256_classic": 256}
 

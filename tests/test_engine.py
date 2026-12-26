@@ -39,7 +39,9 @@ def test_encrypted_predictions_match_scikit_learn(model, load):
 def test_probabilities_and_simulation():
     X, y = _data(load_breast_cancer)
     m = cs.LogisticRegression(ckks_params=ENGINE).fit(X, y).compile(X)
-    np.testing.assert_allclose(m.predict_proba(X[:9], fhe="execute"), m.predict_proba(X[:9]), atol=1e-4)
+    np.testing.assert_allclose(m.predict_proba(X[:9], fhe="execute"), m.predict_proba(X[:9]), atol=1e-9)
+    scores = m.decision_function(X, fhe="execute")
+    np.testing.assert_allclose(scores, m.decision_function(X), rtol=0, atol=1e-10)   # as precise as SEAL and Lattigo
     np.testing.assert_allclose(m.predict_proba(X[:9], fhe="simulate"), m.predict_proba(X[:9]), atol=1e-9)
     assert m.fhe_circuit_.describe()["backend"] == "ckksml-engine"
 
