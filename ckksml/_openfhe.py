@@ -43,8 +43,8 @@ def _message(exc: BaseException) -> str:
     return (f"ckksml could not load OpenFHE ({type(exc).__name__}: {exc}). This system is {here}. OpenFHE comes with "
             "the any-openfhe package (pip install any-openfhe), for CPython 3.12 to 3.14 on Linux (x86-64 and "
             "ARM64, glibc 2.28 or later), Windows (x86-64) and macOS 11 or later. Elsewhere, use the Docker image: "
-            "docker run --rm -it -v \"$PWD:/work\" ghcr.io/kanokobo/ckksml python my_script.py. "
-            "See https://github.com/kanokobo/ckksml#platforms.")
+            "docker run --rm -it -v \"$PWD:/work\" ghcr.io/enkando/ckksml python my_script.py. "
+            "See https://github.com/enkando/ckksml#platforms.")
 
 
 def _load():

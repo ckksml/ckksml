@@ -1,6 +1,6 @@
 """Lattigo (Tune Insight's Go library), through the C bridge of the ``any-lattigo`` package.
 
-Lattigo is written in Go; the bridge (github.com/kanokobo/any-lattigo) exports its CKKS scheme as a C library that
+Lattigo is written in Go; the bridge (github.com/enkando/any-lattigo) exports its CKKS scheme as a C library that
 this module calls with ctypes. Lattigo objects stay on the Go side and are named by handles; a Python wrapper frees its
 handle when it is garbage-collected.
 
