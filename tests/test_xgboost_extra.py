@@ -39,15 +39,16 @@ def test_extraction_reproduces_margins(sk_cls, task, kw, data, request):
     Xtr, Xte, ytr, _ = request.getfixturevalue(data)
     sk = sk_cls(n_estimators=4, max_depth=3, **kw).fit(Xtr, ytr)
     spec = extract_xgboost(sk, task, Xtr)
+    # XGBoost adds the leaves in float32, ckksml in float64
     np.testing.assert_allclose(spec.evaluate(Xte), sk.predict(Xte, output_margin=True).reshape(len(Xte), -1),
-                               atol=1e-5)
+                               rtol=1e-6, atol=1e-5)
 
 
 def test_extraction_ranker(regression_data):
     Xtr, Xte, rel, qid = _rank_data(regression_data)
     sk = xgboost.XGBRanker(n_estimators=4, max_depth=3).fit(Xtr, rel, qid=qid)
     spec = extract_xgboost(sk, "regression", Xtr)
-    np.testing.assert_allclose(spec.evaluate(Xte)[:, 0], sk.predict(Xte), atol=1e-5)
+    np.testing.assert_allclose(spec.evaluate(Xte)[:, 0], sk.predict(Xte), rtol=1e-6, atol=1e-5)
 
 
 @pytest.mark.parametrize("cls,sk_cls,data,fit_kw", [

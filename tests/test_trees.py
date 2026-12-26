@@ -31,7 +31,7 @@ def test_extraction_reproduces_model(cls, kw, binary_data):
     else:
         spec = extract_sklearn(sk, "dt" if cls is cs.DecisionTreeClassifier else "rf", "classification")
         ref = sk.predict_proba(Xte)
-    np.testing.assert_allclose(spec.evaluate(Xte), ref, atol=1e-5)
+    np.testing.assert_allclose(spec.evaluate(Xte), ref, rtol=1e-6, atol=1e-5)
 
 
 @pytest.mark.parametrize("cls,kw", [

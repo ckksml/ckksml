@@ -10,6 +10,8 @@ For every model the simulation of the encrypted program is compared with scikit-
 One encrypted execution per program family checks that execution equals simulation.
 """
 
+import importlib.util
+
 import numpy as np
 import pytest
 from conftest import FAST, diabetes_split, too_deep_for_seal
@@ -269,7 +271,9 @@ def test_sklearn_api(data):
     assert "approx_tol" in cs.SVC().get_params()
     # scikit-learn 1.10 removed the two PassiveAggressive models
     removed = sum(not hasattr(cs, name) for name in ("PassiveAggressiveClassifier", "PassiveAggressiveRegressor"))
-    assert len(cs.all_models()) == 168 - removed
+    # the two neural networks are listed where PyTorch is installed
+    missing = 0 if importlib.util.find_spec("torch") else 2
+    assert len(cs.all_models()) == 168 - removed - missing
 
 
 def test_every_class_is_a_scikit_learn_estimator():
