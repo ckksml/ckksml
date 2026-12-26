@@ -121,3 +121,18 @@ def test_clipping_never_changes_a_tree(binary_data):
     sk = m.sklearn_model_
     np.testing.assert_array_equal(sk.predict(X), sk.predict(np.clip(X, m.program_.box.lo, m.program_.box.hi)))
     np.testing.assert_array_equal(sim[4:], sk.predict(X[4:]))
+
+
+@pytest.mark.parametrize("name", ["DecisionTreeClassifier", "RandomForestClassifier", "HistGradientBoostingClassifier"])
+def test_categorical_splits_are_refused(name):
+    """A categorical split is a set of categories, not a threshold: compiling it would give wrong labels."""
+    cls = getattr(cs, name)
+    if "categorical_features" not in cls().get_params():
+        pytest.skip("trees take categorical_features from scikit-learn 1.10 on")
+    rng = np.random.default_rng(0)
+    X = np.c_[rng.integers(0, 8, 300), rng.normal(size=300)].astype(float)
+    y = np.isin(X[:, 0], [1, 4, 6]).astype(int)
+    model = cls(max_depth=3, categorical_features=[0]).fit(X, y)
+    assert (model.predict(X) == y).mean() > 0.95        # the model in the clear works
+    with pytest.raises(ValueError, match="OneHotEncoder"):
+        model.compile(X)

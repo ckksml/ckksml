@@ -76,6 +76,8 @@ Second release candidate.
 ### Fixes
 - `get_feature_names_out()` of a transformer fitted on a DataFrame returns its column names, as in scikit-learn
   (it returned `x0`, `x1`, ...), so `set_output(transform="pandas")` keeps them.
+- Trees and forests fitted with the `categorical_features` of scikit-learn 1.10 are refused by `compile`, as
+  HistGradientBoosting already was: their categorical splits were read as thresholds, which gave wrong labels.
 
 ## 0.1.0rc1 (2026-12-17)
 

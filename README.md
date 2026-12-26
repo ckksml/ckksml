@@ -78,7 +78,7 @@ and affine or polynomial transformers approximate nothing and accept inputs up t
 without clipping. Trees are not affected, since a value beyond the range takes the same branches as the end of
 the range.
 
-A compiled model can be saved with `joblib` or `pickle` like any scikit-learn model. The OpenFHE keys are not
+A compiled model can be saved with `joblib` or `pickle` like any scikit-learn model. The keys are not
 saved: new ones are generated at the first encrypted prediction after loading.
 
 More in [`examples/`](https://github.com/kanokobo/ckksml/tree/main/examples): the Colab notebook, a client-server
@@ -86,7 +86,9 @@ deployment and a model whose calibration range is computed with differential pri
 
 ## Installation
 
-With Python 3.12 or later, in a virtual environment:
+The [installation guide](https://ckksml.org/install.html) asks for your system and the models you want, and gives the
+steps from a clean machine to a first encrypted prediction. In short, with Python 3.12 or later, in a virtual
+environment:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate    # on Ubuntu, first: sudo apt install python3-venv

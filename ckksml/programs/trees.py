@@ -97,7 +97,18 @@ class EnsembleSpec:
         return out
 
 
+def _refuse_categorical(model):
+    """Categorical splits (scikit-learn 1.10 trees, HistGradientBoosting) send a set of categories to each side;
+    the encrypted program compares with thresholds, so it would compute something else."""
+    flags = getattr(model, "is_categorical_", None)
+    if flags is not None and np.any(flags):
+        raise ValueError("categorical_features is not supported for encrypted inference: the encrypted program "
+                         "compares features with thresholds. Encode the categories before the model instead, for "
+                         "example with OneHotEncoder in a Pipeline, which the client applies before encryption")
+
+
 def _sk_leaves(tree, value_fn) -> list[Leaf]:
+    _refuse_categorical(tree)
     t = tree.tree_
     leaves, stack = [], [(0, [])]
     while stack:
@@ -225,8 +236,7 @@ def extract_hist_gradient_boosting(model, task: str, X_calib: np.ndarray) -> Ens
     if task == "regression" and model.loss not in ("squared_error", "absolute_error", "quantile"):
         raise ValueError(f"HistGradientBoostingRegressor(loss={model.loss!r}) uses a log link; "
                          "only identity-link losses are supported for encrypted inference")
-    if getattr(model, "is_categorical_", None) is not None and np.any(model.is_categorical_):
-        raise ValueError("categorical features are not supported for encrypted inference")
+    _refuse_categorical(model)
     K = len(model._predictors[0])
     trees = []
     for per_iter in model._predictors:
@@ -320,6 +330,7 @@ def extract_isolation_forest(model) -> EnsembleSpec:
 
     trees = []
     for k, (est, feats) in enumerate(zip(model.estimators_, model.estimators_features_)):
+        _refuse_categorical(est)
         t = est.tree_
         plen, apl = model._decision_path_lengths[k], model._average_path_length_per_tree[k]
         leaves, stack = [], [(0, [])]
@@ -343,6 +354,7 @@ def extract_random_trees_embedding(model) -> EnsembleSpec:
     reached (exactly one leaf indicator is 1); the client one-hot encodes the ids as scikit-learn does."""
     trees = []
     for est in model.estimators_:
+        _refuse_categorical(est)
         t = est.tree_
         leaves, stack = [], [(0, [])]
         while stack:
