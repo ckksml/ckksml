@@ -32,17 +32,17 @@ classifiers = [
 dependencies = [
     "numpy>=2.3",
     "scikit-learn>=1.7",
-    # OpenFHE, the default CKKS library, in the wheels of github.com/ckksml/ckksml-openfhe: the systems and the
+    # OpenFHE, the default CKKS library, in the wheels of github.com/ckksml/any-openfhe: the systems and the
     # Python versions they are built for. Elsewhere ckksml installs without a CKKS library (fhe="simulate" only).
-    "ckksml-openfhe>=1.6.2; python_version < '3.15' and sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
-    "ckksml-openfhe>=1.6.2; python_version < '3.15' and sys_platform == 'darwin'",
-    "ckksml-openfhe>=1.6.2; python_version < '3.15' and sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "any-openfhe>=1.6.2; python_version < '3.15' and sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
+    "any-openfhe>=1.6.2; python_version < '3.15' and sys_platform == 'darwin'",
+    "any-openfhe>=1.6.2; python_version < '3.15' and sys_platform == 'win32' and platform_machine == 'AMD64'",
 ]
 
 [project.optional-dependencies]
-# the other CKKS backends, on the same systems as ckksml-openfhe
-lattigo = ["ckksml-lattigo>=0.1"]
-seal = ["ckksml-seal>=4.7.3"]
+# the other CKKS backends, on the same systems as any-openfhe
+lattigo = ["any-lattigo>=0.1"]
+seal = ["any-seal>=4.7.3"]
 all-backends = ["ckksml[lattigo,seal]"]
 xgboost = ["xgboost>=3.0"]
 torch = ["torch>=2.6", "skorch>=1.1"]

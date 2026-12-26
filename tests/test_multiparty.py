@@ -9,7 +9,7 @@ from ckksml.deployment import FHEModelDev, _pack, _unpack
 from ckksml.multiparty import MultipartyClient, MultipartyServer
 from ckksml.sklearn import LogisticRegression, MLPClassifier, RandomForestClassifier
 
-pytestmark = pytest.mark.skipif("lattigo" not in available_backends(), reason="ckksml-lattigo is not installed")
+pytestmark = pytest.mark.skipif("lattigo" not in available_backends(), reason="any-lattigo is not installed")
 
 PARAMS = CKKSParams.insecure_test(ring_dim=1 << 12, backend="lattigo", multiparty=True)
 

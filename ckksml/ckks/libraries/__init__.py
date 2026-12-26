@@ -3,11 +3,11 @@
 =========  =========================  ============================================================================
 name       pip package                notes
 =========  =========================  ============================================================================
-openfhe    ckksml-openfhe             the default, installed with ckksml; every model, every parameter, rings up
+openfhe    any-openfhe                the default, installed with ckksml; every model, every parameter, rings up
            (or openfhe)               to 2^17
-lattigo    ckksml-lattigo             Tune Insight's Lattigo (Go) through a C bridge; rings up to 2^17 with several
+lattigo    any-lattigo                Tune Insight's Lattigo (Go) through a C bridge; rings up to 2^17 with several
                                       special primes, 128/192/256-bit classical security
-seal       ckksml-seal                Microsoft SEAL; rings up to 2^15 (about 20 levels), 128/192/256-bit classical
+seal       any-seal                   Microsoft SEAL; rings up to 2^15 (about 20 levels), 128/192/256-bit classical
            (or seal-python)           security, no sparse packing in the library
 =========  =========================  ============================================================================
 
@@ -27,9 +27,9 @@ from .base import CKKSLibrary, LibraryContext
 
 #: name -> (module, class, modules of which one must be importable, environment variable that also counts)
 _REGISTRY = {
-    "openfhe": ("ckksml.ckks.libraries.openfhe", "OpenFHELibrary", ("ckksml_openfhe", "openfhe"), None),
-    "seal": ("ckksml.ckks.libraries.seal", "SEALLibrary", ("ckksml_seal", "seal"), None),
-    "lattigo": ("ckksml.ckks.libraries.lattigo", "LattigoLibrary", ("ckksml_lattigo",), "CKKSML_LATTIGO_LIBRARY"),
+    "openfhe": ("ckksml.ckks.libraries.openfhe", "OpenFHELibrary", ("any_openfhe", "openfhe"), None),
+    "seal": ("ckksml.ckks.libraries.seal", "SEALLibrary", ("any_seal", "seal"), None),
+    "lattigo": ("ckksml.ckks.libraries.lattigo", "LattigoLibrary", ("any_lattigo",), "CKKSML_LATTIGO_LIBRARY"),
 }
 
 #: compilation and fhe="simulate" without a CKKS library; used when none is installed (see simulation.py)
@@ -71,8 +71,8 @@ def default_backend() -> str:
 def no_library_message() -> str:
     """What to install when no CKKS library is."""
     return (f"ckksml found no CKKS library on this system ({platform.system()} {platform.machine()}, Python "
-            f"{platform.python_version()}). Install one of them: pip install ckksml-openfhe, ckksml-lattigo or "
-            "ckksml-seal (Linux x86-64 and ARM64, Windows x86-64, macOS); or use the Docker image "
+            f"{platform.python_version()}). Install one of them: pip install any-openfhe, any-lattigo or "
+            "any-seal (Linux x86-64 and ARM64, Windows x86-64, macOS); or use the Docker image "
             "ghcr.io/ckksml/ckksml. See https://github.com/ckksml/ckksml#platforms.")
 
 

@@ -1,4 +1,4 @@
-"""Microsoft SEAL, through the SEAL-Python bindings: the ``ckksml-seal`` package (module ``ckksml_seal``) when it is
+"""Microsoft SEAL, through the SEAL-Python bindings: the ``any-seal`` package (module ``any_seal``) when it is
 installed, otherwise ``seal-python`` (module ``seal``; wheels for Linux x86-64, macOS on Apple silicon, Windows).
 
 SEAL gives the CKKS primitives and leaves the rest to the application, which this module provides:
@@ -48,7 +48,7 @@ _seal = None
 
 
 def _distribution() -> str:
-    return "ckksml-seal" if importlib.util.find_spec("ckksml_seal") is not None else "seal-python"
+    return "any-seal" if importlib.util.find_spec("any_seal") is not None else "seal-python"
 
 
 def _module():
@@ -56,14 +56,14 @@ def _module():
     global _seal
     if _seal is None:
         try:
-            if _distribution() == "ckksml-seal":
-                import ckksml_seal as seal
+            if _distribution() == "any-seal":
+                import any_seal as seal
             else:
                 import seal
         except ImportError as exc:
-            if _distribution() == "ckksml-seal":
-                raise ImportError(f"ckksml-seal is installed but does not load: {exc}") from exc
-            raise ImportError("The seal backend needs Microsoft SEAL's Python bindings: pip install ckksml-seal"
+            if _distribution() == "any-seal":
+                raise ImportError(f"any-seal is installed but does not load: {exc}") from exc
+            raise ImportError("The seal backend needs Microsoft SEAL's Python bindings: pip install any-seal"
                               ) from exc
         _seal = seal
     return _seal

@@ -7,9 +7,9 @@
   `CKKSParams(backend=...)` or `CKKSML_BACKEND` chooses the library; otherwise `compile` uses the first installed
   one of OpenFHE, Lattigo and SEAL that can run the model (a k-NN too deep for SEAL goes to Lattigo), and when none
   can, the error gives the reason of each. Deployment files record the backend.
-- `backend="seal"`: Microsoft SEAL through `ckksml-seal` (`pip install "ckksml[seal]"`) or seal-python. Rings up to 2^15, at most 24 levels.
-- `backend="lattigo"`: Tune Insight's Lattigo through a C bridge shipped as the `ckksml-lattigo` package
-  (`ckksml-lattigo`). Rings up to 2^17 with several special primes, so the
+- `backend="seal"`: Microsoft SEAL through `any-seal` (`pip install "ckksml[seal]"`) or seal-python. Rings up to 2^15, at most 24 levels.
+- `backend="lattigo"`: Tune Insight's Lattigo through a C bridge, in the `any-lattigo` package
+  (`pip install "ckksml[lattigo]"`). Rings up to 2^17 with several special primes, so the
   deep models (k-NN, ensembles with encrypted labels) run as on OpenFHE.
 - The Lattigo backend computes independent operations in parallel: the bridge returns at once and evaluates
   each operation on a worker when its operands are ready. On 16 cores the random forest of the benchmark
@@ -53,9 +53,9 @@
 
 ### Installation
 - `pip install ckksml` brings OpenFHE on Linux (x86-64 and ARM64), Windows and macOS (Apple silicon and Intel), with
-  Python 3.12, 3.13 and 3.14, in the `ckksml-openfhe` wheels that the project builds from the official sources.
-  The official `openfhe` package, for Linux x86-64 only, still works when `ckksml-openfhe` is not installed.
-- `pip install "ckksml[all-backends]"` adds Lattigo and Microsoft SEAL (`ckksml-lattigo` and `ckksml-seal`), on the
+  Python 3.12, 3.13 and 3.14, in the `any-openfhe` wheels that the project builds from the official sources.
+  The official `openfhe` package, for Linux x86-64 only, still works when `any-openfhe` is not installed.
+- `pip install "ckksml[all-backends]"` adds Lattigo and Microsoft SEAL (`any-lattigo` and `any-seal`), on the
   same systems; the `lattigo` and `seal` extras add one of them.
 - The Docker image has the three backends and no longer compiles OpenFHE on ARM64.
 - Python 3.14 is supported (`requires-python = ">=3.12"`; it was `<3.14` because of OpenFHE).

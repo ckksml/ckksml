@@ -1,4 +1,4 @@
-"""OpenFHE (the official ``openfhe`` package or ``ckksml-openfhe``): the default library, and the reference.
+"""OpenFHE (the official ``openfhe`` package or ``any-openfhe``): the default library, and the reference.
 
 OpenFHE chooses the modulus chain from the depth, the scale and the security level, rescales automatically
 (FLEXIBLEAUTO), and evaluates Chebyshev series with the Paterson-Stockmeyer algorithm; the depth of its primitives is

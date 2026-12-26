@@ -4,7 +4,7 @@ Twelve hidden tanh layers need about 100 levels, more than the largest secure ri
 the model compiles with bootstrapping: ckksml places a bootstrap before each operation that would consume more
 levels than its ciphertext has left, and the encrypted run refreshes the same values.
 
-Needs the lattigo backend (``pip install ckksml-lattigo``; see the README). The bootstrapping keys take about
+Needs the lattigo backend (``pip install any-lattigo``; see the README). The bootstrapping keys take about
 10 GiB of memory and each bootstrap a few seconds, so this example takes minutes on a large machine.
 
     python examples/bootstrapping.py

@@ -104,8 +104,8 @@ files record the backend, and clients and servers refuse payloads from another o
 Libraries were chosen among those that implement CKKS, are used in the research community and are maintained.
 OpenFHE is the default: it has bootstrapping, rings up to 2^17 and a polynomial evaluator. Lattigo (Tune Insight, Go)
 has rings up to 2^17 with several special primes and reaches Python through a C bridge. Microsoft SEAL has smaller
-rings and is widely used. The project builds the Python packages of the three (`ckksml-openfhe`, `ckksml-seal` and
-`ckksml-lattigo`) for Linux, Windows and macOS, because the official packages do not cover all of these systems.
+rings and is widely used. The project builds the Python packages of the three (`any-openfhe`, `any-seal` and
+`any-lattigo`) for Linux, Windows and macOS, because the official packages do not cover all of these systems.
 
 SEAL and Lattigo take the primes from the application, and ckksml uses the same modulus chain for both
 (`_rns.py`): the data primes are chosen from the top level down, each the free prime (= 1 mod 2N) nearest to
@@ -131,7 +131,7 @@ for L primes; ckksml caps the depth at 24 levels with SEAL even for insecure tes
 would otherwise need gigabytes per rotation key; a model that needs more fails at `compile` with a message that suggests OpenFHE.
 
 Lattigo is used through a C library over it, written in Go and shipped as the
-[`ckksml-lattigo`](https://github.com/ckksml/ckksml-lattigo) package (one wheel per platform, independent of the
+[`any-lattigo`](https://github.com/ckksml/any-lattigo) package (one wheel per platform, independent of the
 Python version). Lattigo objects stay on the Go side behind integer handles; a Python wrapper frees its handle when
 it is collected, and every call holds its operands in local variables until it returns. `lattigo.py` uses the scheme like `seal.py`
 (explicit scales, alignment by a multiplication by 1, generic polynomial algorithms, repeated vectors for small
@@ -178,7 +178,7 @@ the k-th bootstrap of every group uses the k-th bound, capped by the program's v
 bound at every bootstrap, an eight-layer network lost 14 bits per bootstrap and its encrypted outputs were noise. Lattigo's bootstrapping evaluator precomputes large DFT
 matrices; the bridge makes it once and runs concurrent copies that share them.
 
-Several data owners (Lattigo, `ckksml/multiparty.py`, `multiparty.go` in ckksml-lattigo). The keys follow Mouchet
+Several data owners (Lattigo, `ckksml/multiparty.py`, `multiparty.go` in any-lattigo). The keys follow Mouchet
 et al. (PETS 2021) as implemented in Lattigo's multiparty package: each owner samples a share of the secret key;
 the first round of messages carries shares of the collective public key, of the rotation keys and of the first
 round of the relinearization key, and the second round finishes the relinearization key. The common random

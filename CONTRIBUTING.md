@@ -4,9 +4,9 @@
 
 ckksml needs Python 3.12 or later, on Linux, Windows or macOS (see `README.md#platforms`). OpenFHE comes with it and
 the other backends with the `all-backends` extra. The packages of the three libraries are built in their own
-repositories: [ckksml-openfhe](https://github.com/ckksml/ckksml-openfhe),
-[ckksml-seal](https://github.com/ckksml/ckksml-seal) and
-[ckksml-lattigo](https://github.com/ckksml/ckksml-lattigo), which holds the Go code of the Lattigo bridge.
+repositories: [any-openfhe](https://github.com/ckksml/any-openfhe),
+[any-seal](https://github.com/ckksml/any-seal) and
+[any-lattigo](https://github.com/ckksml/any-lattigo), which holds the Go code of the Lattigo bridge.
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate

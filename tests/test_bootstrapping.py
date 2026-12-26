@@ -14,7 +14,7 @@ from ckksml.ckks.libraries.seal import SEALLibrary
 from ckksml.deployment import FHEModelClient, FHEModelDev, FHEModelServer
 from ckksml.sklearn import LogisticRegression, MLPClassifier
 
-needs_lattigo = pytest.mark.skipif("lattigo" not in available_backends(), reason="ckksml-lattigo is not installed")
+needs_lattigo = pytest.mark.skipif("lattigo" not in available_backends(), reason="any-lattigo is not installed")
 
 
 def _boot_params(depth=10):

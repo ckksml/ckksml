@@ -1,7 +1,7 @@
 # Oldest library versions supported (Ubuntu 24.04, Python 3.12): the minor releases of the last two years, as in
 # SPEC 0 (https://scientific-python.org/specs/spec-0000/), at their latest patch. The "oldest" job of the CI
 # installs exactly these; the "latest" jobs install the newest releases.
-ckksml-openfhe==1.6.2.0
+any-openfhe==1.6.2.0
 numpy==2.3.5
 scikit-learn==1.7.2
 torch==2.6.0

@@ -6,7 +6,7 @@
   model once for all of them.
 * Every hospital helps decrypt, and each one receives only the predictions of its own patients.
 
-Needs the lattigo backend (``pip install ckksml-lattigo``; see the README).
+Needs the lattigo backend (``pip install any-lattigo``; see the README).
 
     python examples/multiparty.py
 """

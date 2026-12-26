@@ -1,6 +1,6 @@
-"""Lattigo (Tune Insight's Go library), through the C bridge of the ``ckksml-lattigo`` package.
+"""Lattigo (Tune Insight's Go library), through the C bridge of the ``any-lattigo`` package.
 
-Lattigo is written in Go; the bridge (github.com/ckksml/ckksml-lattigo) exports its CKKS scheme as a C library that
+Lattigo is written in Go; the bridge (github.com/ckksml/any-lattigo) exports its CKKS scheme as a C library that
 this module calls with ctypes. Lattigo objects stay on the Go side and are named by handles; a Python wrapper frees its
 handle when it is garbage-collected.
 
@@ -115,17 +115,17 @@ _OPTIONAL_SIGNATURES = {
 
 
 def library_path() -> str:
-    """Path of the bridge: ``$CKKSML_LATTIGO_LIBRARY``, else the library shipped by the ckksml-lattigo package."""
+    """Path of the bridge: ``$CKKSML_LATTIGO_LIBRARY``, else the library shipped by the any-lattigo package."""
     path = os.environ.get(ENV_LIBRARY)
     if path:
         if not os.path.isfile(path):
             raise ImportError(f"{ENV_LIBRARY}={path!r} is not a file")
         return path
     try:
-        import ckksml_lattigo
+        import any_lattigo
     except ImportError as exc:
-        raise ImportError("The lattigo backend needs the ckksml-lattigo package: pip install ckksml-lattigo") from exc
-    return ckksml_lattigo.library_path()
+        raise ImportError("The lattigo backend needs the any-lattigo package: pip install any-lattigo") from exc
+    return any_lattigo.library_path()
 
 
 def _native() -> ctypes.CDLL:
@@ -239,14 +239,14 @@ def _layout_cost(n: int, q: int, p: int) -> int:
 def _boot_function(name: str):
     fn = getattr(_native(), name, None)
     if fn is None:
-        raise ImportError("This build of ckksml-lattigo cannot bootstrap; install a newer one")
+        raise ImportError("This build of any-lattigo cannot bootstrap; install a newer one")
     return fn
 
 
 def _mp_function(name: str):
     fn = getattr(_native(), name, None)
     if fn is None:
-        raise ImportError("This build of ckksml-lattigo has no multiparty keys; install a newer one")
+        raise ImportError("This build of any-lattigo has no multiparty keys; install a newer one")
     return fn
 
 
@@ -266,7 +266,7 @@ def _steps(slots: int, rotations: Sequence[int]):
 
 class LattigoLibrary(CKKSLibrary):
     name = "lattigo"
-    distribution = "ckksml-lattigo"
+    distribution = "any-lattigo"
     security_levels = SECURITY_LEVELS
     supports_bootstrapping = True
     supports_multiparty = True
@@ -278,7 +278,7 @@ class LattigoLibrary(CKKSLibrary):
         from importlib.metadata import PackageNotFoundError, version
 
         try:
-            return version("ckksml-lattigo")
+            return version("any-lattigo")
         except PackageNotFoundError:
             return "development build" if os.environ.get(ENV_LIBRARY) else "unknown"
 

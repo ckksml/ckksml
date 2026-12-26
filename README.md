@@ -158,9 +158,9 @@ ckksml runs the same compiled program on three CKKS libraries:
 
 | Backend | Package | Notes |
 |---|---|---|
-| `openfhe` | [`ckksml-openfhe`](https://github.com/ckksml/ckksml-openfhe), installed with ckksml | All models; rings up to 2^17 |
-| `lattigo` | [`ckksml-lattigo`](https://github.com/ckksml/ckksml-lattigo): `pip install "ckksml[lattigo]"` | All models; rings up to 2^17; parallel on all cores; bootstrapping |
-| `seal` | [`ckksml-seal`](https://github.com/ckksml/ckksml-seal): `pip install "ckksml[seal]"` | Rings up to 2^15 (about 20 levels of 40 bits), one thread |
+| `openfhe` | [`any-openfhe`](https://github.com/ckksml/any-openfhe), installed with ckksml | All models; rings up to 2^17 |
+| `lattigo` | [`any-lattigo`](https://github.com/ckksml/any-lattigo): `pip install "ckksml[lattigo]"` | All models; rings up to 2^17; parallel on all cores; bootstrapping |
+| `seal` | [`any-seal`](https://github.com/ckksml/any-seal): `pip install "ckksml[seal]"` | Rings up to 2^15 (about 20 levels of 40 bits), one thread |
 
 We build these packages ourselves, from the official sources, to cover every system of the table above. The official
 `openfhe` and `seal-python` packages also work where they have builds, when ours are not installed.
