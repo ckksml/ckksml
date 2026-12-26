@@ -1,4 +1,4 @@
-"""Models on ckksml-engine (https://github.com/kanokobo/ckksml-engine), an experimental engine made for them.
+"""Models on ckksml-engine (https://github.com/enkando/ckksml-engine), an experimental engine made for them.
 
 The other backends run a program one CKKS operation at a time. The engine receives the whole model and evaluates it
 with its own instructions, so it does not go through ``program.forward`` and has no CKKS context of the usual kind.
@@ -31,7 +31,7 @@ def _module():
         return importlib.import_module("ckksml_engine")
     except ImportError as exc:
         raise ImportError(f"backend={NAME!r} needs the ckksml-engine package, which is experimental: "
-                          "pip install git+https://github.com/kanokobo/ckksml-engine") from exc
+                          "pip install git+https://github.com/enkando/ckksml-engine") from exc
 
 
 class EngineCircuit:
