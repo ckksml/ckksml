@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ckksml/ckksml/main/docs/images/banner-dark.svg">
-    <img alt="ckksml" src="https://raw.githubusercontent.com/ckksml/ckksml/main/docs/images/banner-light.svg" width="640">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kanokobo/ckksml/main/docs/images/banner-dark.svg">
+    <img alt="ckksml" src="https://raw.githubusercontent.com/kanokobo/ckksml/main/docs/images/banner-light.svg" width="640">
   </picture>
 </p>
 
@@ -14,11 +14,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ckksml/ckksml/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://github.com/ckksml/ckksml/actions/workflows/ci.yml/badge.svg?branch=main&event=push"></a>
+  <a href="https://github.com/kanokobo/ckksml/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI" src="https://github.com/kanokobo/ckksml/actions/workflows/ci.yml/badge.svg?branch=main&event=push"></a>
   <a href="https://pypi.org/project/ckksml/"><img alt="PyPI" src="https://img.shields.io/pypi/v/ckksml?label=PyPI"></a>
   <a href="#installation"><img alt="Python 3.12 | 3.13 | 3.14" src="https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue"></a>
-  <a href="https://github.com/ckksml/ckksml/blob/main/LICENSE"><img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-blue"></a>
-  <a href="https://colab.research.google.com/github/ckksml/ckksml/blob/main/examples/colab_quickstart.ipynb"><img alt="Open in Colab" src="https://colab.research.google.com/assets/colab-badge.svg"></a>
+  <a href="https://github.com/kanokobo/ckksml/blob/main/LICENSE"><img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-blue"></a>
+  <a href="https://colab.research.google.com/github/kanokobo/ckksml/blob/main/examples/colab_quickstart.ipynb"><img alt="Open in Colab" src="https://colab.research.google.com/assets/colab-badge.svg"></a>
 </p>
 
 Encrypted inference for scikit-learn, XGBoost and PyTorch models with the CKKS homomorphic encryption scheme.
@@ -39,7 +39,7 @@ request.
 
 ## Try it in Colab
 
-<a href="https://colab.research.google.com/github/ckksml/ckksml/blob/main/examples/colab_quickstart.ipynb"><img alt="Open in Colab" src="https://colab.research.google.com/assets/colab-badge.svg"></a>
+<a href="https://colab.research.google.com/github/kanokobo/ckksml/blob/main/examples/colab_quickstart.ipynb"><img alt="Open in Colab" src="https://colab.research.google.com/assets/colab-badge.svg"></a>
 
 The [Colab notebook](examples/colab_quickstart.ipynb) runs a complete example in the browser, with nothing to
 install on your computer. It trains a scikit-learn pipeline, compiles it, generates the keys, encrypts the data
@@ -81,7 +81,7 @@ the range.
 A compiled model can be saved with `joblib` or `pickle` like any scikit-learn model. The OpenFHE keys are not
 saved: new ones are generated at the first encrypted prediction after loading.
 
-More in [`examples/`](https://github.com/ckksml/ckksml/tree/main/examples): the Colab notebook, a client-server
+More in [`examples/`](https://github.com/kanokobo/ckksml/tree/main/examples): the Colab notebook, a client-server
 deployment and a model whose calibration range is computed with differential privacy.
 
 ## Installation
@@ -136,13 +136,13 @@ scikit-learn; upgrading it in the same command avoids the conflict. The session 
 ### Docker
 
 ```bash
-docker run --rm -it -v "$PWD:/work" ghcr.io/ckksml/ckksml python my_script.py
+docker run --rm -it -v "$PWD:/work" ghcr.io/kanokobo/ckksml python my_script.py
 ```
 
 The image holds ckksml with the three backends, XGBoost and PyTorch, for x86-64 and ARM64. To build it yourself:
 
 ```bash
-docker build -t ckksml https://github.com/ckksml/ckksml.git
+docker build -t ckksml https://github.com/kanokobo/ckksml.git
 ```
 
 ### Versions
@@ -158,9 +158,9 @@ ckksml runs the same compiled program on three CKKS libraries:
 
 | Backend | Package | Notes |
 |---|---|---|
-| `openfhe` | [`any-openfhe`](https://github.com/ckksml/any-openfhe), installed with ckksml | All models; rings up to 2^17 |
-| `lattigo` | [`any-lattigo`](https://github.com/ckksml/any-lattigo): `pip install "ckksml[lattigo]"` | All models; rings up to 2^17; parallel on all cores; bootstrapping |
-| `seal` | [`any-seal`](https://github.com/ckksml/any-seal): `pip install "ckksml[seal]"` | Rings up to 2^15 (about 20 levels of 40 bits), one thread |
+| `openfhe` | [`any-openfhe`](https://github.com/kanokobo/any-openfhe), installed with ckksml | All models; rings up to 2^17 |
+| `lattigo` | [`any-lattigo`](https://github.com/kanokobo/any-lattigo): `pip install "ckksml[lattigo]"` | All models; rings up to 2^17; parallel on all cores; bootstrapping |
+| `seal` | [`any-seal`](https://github.com/kanokobo/any-seal): `pip install "ckksml[seal]"` | Rings up to 2^15 (about 20 levels of 40 bits), one thread |
 
 We build these packages ourselves, from the official sources, to cover every system of the table above. The official
 `openfhe` and `seal-python` packages also work where they have builds, when ours are not installed.
@@ -216,7 +216,7 @@ NMF, Isomap and the local outlier factor, are not supported.
 The argument `fhe_output` chooses how much of a model runs on encrypted data, for example the score, the
 probabilities or the label of a classifier. The default stops where the rest of the prediction is a function of
 values the client decrypts. The docstring of each module says what is encrypted for its models, and
-[`DESIGN.md`](https://github.com/ckksml/ckksml/blob/main/DESIGN.md) explains how and why.
+[`DESIGN.md`](https://github.com/kanokobo/ckksml/blob/main/DESIGN.md) explains how and why.
 
 ## Deployment
 
@@ -302,7 +302,7 @@ key share leaves errors of about 0.0001 in the results; models for several owner
   calibration data. `input_bounds` replaces them with bounds given in advance, quantiles
   (`ckksml.bounds.QuantileBounds`) or quantiles computed with differential privacy (`ckksml.bounds.DPBounds`).
 
-[`SECURITY.md`](https://github.com/ckksml/ckksml/blob/main/SECURITY.md) gives the details and how to report a vulnerability.
+[`SECURITY.md`](https://github.com/kanokobo/ckksml/blob/main/SECURITY.md) gives the details and how to report a vulnerability.
 
 ## Limitations
 
@@ -317,8 +317,8 @@ key share leaves errors of about 0.0001 in the results; models for several owner
 
 ## Contributing
 
-Development setup, checks and releases are in [`CONTRIBUTING.md`](https://github.com/ckksml/ckksml/blob/main/CONTRIBUTING.md). Bugs and questions go to
-the [issues](https://github.com/ckksml/ckksml/issues).
+Development setup, checks and releases are in [`CONTRIBUTING.md`](https://github.com/kanokobo/ckksml/blob/main/CONTRIBUTING.md). Bugs and questions go to
+the [issues](https://github.com/kanokobo/ckksml/issues).
 
 ## Acknowledgements
 
@@ -329,14 +329,14 @@ another scheme, CKKS. It contains no code from Concrete ML, which Zama distribut
 
 ## Citation
 
-If you use ckksml in your work, please cite it with the metadata in [`CITATION.cff`](https://github.com/ckksml/ckksml/blob/main/CITATION.cff), which GitHub
+If you use ckksml in your work, please cite it with the metadata in [`CITATION.cff`](https://github.com/kanokobo/ckksml/blob/main/CITATION.cff), which GitHub
 also offers as "Cite this repository".
 
 ## Author
 
 <table>
   <tr>
-    <td><img src="https://raw.githubusercontent.com/ckksml/ckksml/main/docs/images/author.png" alt="Bryan Kano" width="104" height="104"></td>
+    <td><img src="https://raw.githubusercontent.com/kanokobo/ckksml/main/docs/images/author.png" alt="Bryan Kano" width="104" height="104"></td>
     <td>
       <b>Bryan Kano</b><br>
       M.Sc. in Computer Science (Cryptography), University of São Paulo (USP)<br>
@@ -347,8 +347,8 @@ also offers as "Cite this repository".
   </tr>
 </table>
 
-<img src="https://raw.githubusercontent.com/ckksml/ckksml/main/docs/images/flag-br.svg" alt="Flag of Brazil" width="20" height="14"> &nbsp;A Brazilian open-source initiative.
+<img src="https://raw.githubusercontent.com/kanokobo/ckksml/main/docs/images/flag-br.svg" alt="Flag of Brazil" width="20" height="14"> &nbsp;A Brazilian open-source initiative.
 
 ## License
 
-BSD 3-Clause, see [`LICENSE`](https://github.com/ckksml/ckksml/blob/main/LICENSE).
+BSD 3-Clause, see [`LICENSE`](https://github.com/kanokobo/ckksml/blob/main/LICENSE).

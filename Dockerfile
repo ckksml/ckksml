@@ -1,5 +1,5 @@
 # ckksml in a container, for x86-64 and ARM64, with its three CKKS backends, XGBoost and PyTorch: for systems the
-# wheels do not cover, or to keep an environment fixed. The published image is ghcr.io/ckksml/ckksml; to build it
+# wheels do not cover, or to keep an environment fixed. The published image is ghcr.io/kanokobo/ckksml; to build it
 # yourself:
 #
 #   docker build -t ckksml .
@@ -7,7 +7,7 @@
 
 # Canonical's Ubuntu image from the public AWS registry, the same image as ubuntu:24.04 on Docker Hub
 FROM public.ecr.aws/ubuntu/ubuntu:24.04
-LABEL org.opencontainers.image.source="https://github.com/ckksml/ckksml" \
+LABEL org.opencontainers.image.source="https://github.com/kanokobo/ckksml" \
       org.opencontainers.image.description="ckksml: encrypted inference for scikit-learn, XGBoost and PyTorch models with CKKS homomorphic encryption" \
       org.opencontainers.image.licenses="BSD-3-Clause"
 RUN apt-get update \
