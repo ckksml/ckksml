@@ -139,6 +139,9 @@ def _native() -> ctypes.CDLL:
             fn = getattr(lib, name, None)
             if fn is not None:
                 fn.restype, fn.argtypes = restype, argtypes
+        threads = os.environ.get("CKKSML_NUM_THREADS")
+        if threads and threads.isdigit():        # on Linux, Go does not see the variables set after Python started
+            lib.ckl_set_threads(int(threads))
         _LIB = lib
     return _LIB
 

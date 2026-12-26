@@ -9,6 +9,7 @@
   review, and is never chosen by default.
 - Trees on quantized inputs compare the bits by groups, joined two by two: one level less and about half of the
   products of ciphertexts, on every backend.
+- `CKKSML_NUM_THREADS` set inside Python now limits Lattigo on Linux too.
 
 ## 0.1.0rc2 (2026-12-26)
 

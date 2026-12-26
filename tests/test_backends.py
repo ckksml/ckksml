@@ -2,6 +2,9 @@
 installed library (encrypted results against the simulation, client/server deployment)."""
 
 import importlib.util
+import os
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -487,3 +490,14 @@ def test_lattigo_errors_keep_their_own_message():
     with ThreadPoolExecutor(8) as pool:
         messages = list(pool.map(load, range(1, 200)))
     assert all(m and m.startswith("Lattigo: malformed") for m in messages)
+
+
+@pytest.mark.parametrize("name", ["lattigo", "ckksml-engine"])
+def test_the_number_of_threads_can_be_set_inside_python(name):
+    if name not in available_backends():
+        pytest.skip(f"{name} is not installed")
+    code = ("import os; os.environ['CKKSML_NUM_THREADS'] = '1'; from ckksml.ckks import get_library; "
+            f"library = get_library('{name}'); print(library.current_threads())")
+    clean = {key: value for key, value in os.environ.items() if key != "CKKSML_NUM_THREADS"}
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, env=clean)
+    assert run.stdout.split() == ["1"], run.stderr
