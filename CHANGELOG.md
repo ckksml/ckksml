@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `CKKSParams(backend="ckksml-engine")` runs linear models with `fhe_output="score"` on
+  [ckksml-engine](https://github.com/kanokobo/ckksml-engine). It is experimental, has had no external review, and is
+  never chosen by default.
+
 ## 0.1.0rc2 (2026-12-26)
 
 Second release candidate.

@@ -23,8 +23,8 @@ KEY_SWITCH_TECHNIQUES = ("HYBRID", "BV")
 SECRET_KEY_DISTS = ("UNIFORM_TERNARY", "SPARSE_TERNARY", "GAUSSIAN")
 
 #: names accepted by ``CKKSParams.backend`` (the registry lives in ``ckksml.ckks.libraries``); "simulation" compiles
-#: for fhe="simulate" only, without a CKKS library
-BACKEND_NAMES = ("openfhe", "seal", "lattigo", "simulation")
+#: for fhe="simulate" only, without a CKKS library, and "ckksml-engine" is experimental (see ``ckksml.engine``)
+BACKEND_NAMES = ("openfhe", "seal", "lattigo", "ckksml-engine", "simulation")
 
 
 @dataclass
@@ -55,7 +55,8 @@ class CKKSParams:
             computes independent operations in parallel on this many threads (default: one per CPU, or
             ``CKKSML_NUM_THREADS``). SEAL runs on one thread.
         extra: free-form values kept with the parameters.
-        backend: CKKS library that runs the model: ``"openfhe"``, ``"lattigo"`` or ``"seal"``. ``None`` = the
+        backend: CKKS library that runs the model: ``"openfhe"``, ``"lattigo"`` or ``"seal"`` (or the experimental
+            ``"ckksml-engine"``, linear models only, never chosen by default). ``None`` = the
             ``CKKSML_BACKEND`` environment variable, else the first installed library, in that order, that can run
             the model (a model too deep for SEAL runs on Lattigo or OpenFHE when one of them is installed); with no
             library installed, the model compiles for ``fhe="simulate"`` only. ``"simulation"`` asks for that

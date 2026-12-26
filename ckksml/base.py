@@ -35,6 +35,7 @@ from sklearn.utils import get_tags
 from sklearn.utils.metaestimators import available_if
 from sklearn.utils.validation import check_is_fitted
 
+from . import engine
 from .ckks.backend import DepthTracker, NumpyBackend, Refresher, Tracked
 from .ckks.context import CKKSContext
 from .ckks.libraries import PREFERENCE, SIMULATION, available_backends, get_library
@@ -573,7 +574,7 @@ class BaseCKKSEstimator(BaseEstimator):
         self.compile_time_ = time.perf_counter() - t0
         return self
 
-    def _compile_circuit(self, program) -> CKKSCircuit:
+    def _compile_circuit(self, program) -> CKKSCircuit | engine.EngineCircuit:
         """The circuit of the program on its CKKS library.
 
         ``CKKSParams(backend=...)`` or ``CKKSML_BACKEND`` names the library. Otherwise the installed libraries are
@@ -608,9 +609,13 @@ class BaseCKKSEstimator(BaseEstimator):
             + (f" Not installed: {', '.join(missing)} (see https://github.com/kanokobo/ckksml#platforms)." if missing
                else "")) from errors[-1][1]
 
-    def _build_circuit(self, program, params: CKKSParams | None = None) -> CKKSCircuit:
+    def _build_circuit(self, program, params: CKKSParams | None = None) -> CKKSCircuit | engine.EngineCircuit:
         """Exact depth by dry run, crypto context, then the rotation keys the program needs."""
         params = params or self._ckks_params()
+        if params.backend == engine.NAME:
+            circuit = engine.EngineCircuit(program, params)
+            self.program_ = program
+            return circuit
         library = get_library(params.backend)
         library.check_params(params)
         table = library.depth_table(params)
@@ -736,6 +741,10 @@ class BaseCKKSEstimator(BaseEstimator):
         X = to_numpy_2d(X, **self._input_rules())
         self._check_n_features(X)
         X = program.preprocess(X)          # client: the clear steps and the clipping
+        if fhe == FheMode.EXECUTE and isinstance(self.fhe_circuit_, engine.EngineCircuit):
+            scores, timings = self.fhe_circuit_.run(X)
+            self.last_run_ = {"mode": fhe.value, **timings, "n_groups": 1, "n_samples": len(X), "op_counts": {}}
+            return scores
         layout = program.layout(ctx.slots, n_samples=len(X))
         timings = {"encrypt": 0.0, "server": 0.0, "decrypt": 0.0}
         outs_per_group = []

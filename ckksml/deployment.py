@@ -40,6 +40,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import engine
 from .base import strip_caches
 from .ckks.context import refreshing
 from .ckks.libraries import get_library
@@ -124,6 +125,8 @@ class FHEModelDev:
         """Write ``server.zip`` and ``client.zip`` and return the folder."""
         m = self.model
         m._check_compiled()
+        if isinstance(m.fhe_circuit_, engine.EngineCircuit):
+            raise ValueError(f"backend={engine.NAME!r} cannot be deployed yet; compile the model with another backend")
         ctx = m.fhe_circuit_.context
         program = strip_caches(m.program_)
         cc_bytes = ctx.lib.save_context()
