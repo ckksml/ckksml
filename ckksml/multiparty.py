@@ -184,7 +184,7 @@ class MultipartyServer(FHEModelServer):
                     acc = B.add(acc, p)
                 cts.append(acc)
             k += size
-            outputs.append(self.program.forward(B, cts, layout, g))
+            outputs.append(B.ready(self.program.forward(B, cts, layout, g)))
         blobs, plan = [], []
         for party in range(self.n_parties):
             groups = batch.groups_of(party)

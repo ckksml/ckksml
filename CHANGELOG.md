@@ -2,9 +2,13 @@
 
 ## Unreleased
 
-- `CKKSParams(backend="ckksml-engine")` runs linear models with `fhe_output="score"` on
-  [ckksml-engine](https://github.com/enkando/ckksml-engine). It is experimental, has had no external review, and is
-  never chosen by default.
+- `CKKSParams(backend="ckksml-engine")` runs every model on
+  [ckksml-engine](https://github.com/enkando/ckksml-engine), the CKKS engine made for ckksml. Linear models with
+  `fhe_output="score"` use an instruction of their own. In the other models, products and sums wait until a value is
+  needed, so a whole sum costs one relinearization and one rescaling. The engine is experimental, has had no external
+  review, and is never chosen by default.
+- Trees on quantized inputs compare the bits by groups, joined two by two: one level less and about half of the
+  products of ciphertexts, on every backend.
 
 ## 0.1.0rc2 (2026-12-26)
 

@@ -79,8 +79,15 @@ class LinearContext(LibraryContext):
     def decrypt(self, response: bytes, length: int | None = None) -> np.ndarray:
         return self.secret_key.decrypt(response)
 
-    def evaluator(self):
-        return self._runner
+    def evaluator(self) -> LinearContext:
+        return self
+
+    def run(self, request: bytes) -> bytes:
+        """The server: from encrypted samples to encrypted scores."""
+        return self._runner.run(request)
+
+    def ready(self, values) -> list:
+        return list(values)
 
     def save_context(self) -> bytes:
         """What a client needs. It does not contain the model."""

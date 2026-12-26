@@ -326,7 +326,7 @@ class FHEModelServer:
                 raise ValueError("Input does not match the model's packing layout")
             cts = [self.lib.load_ciphertext(b) for b in blobs[k:k + size]]
             k += size
-            outs = self.program.forward(backend, cts, layout, g)
+            outs = backend.ready(self.program.forward(backend, cts, layout, g))
             out_sizes.append(len(outs))
             out_blobs.extend(self.lib.save_ciphertext(c) for c in outs)
         return _pack({"kind": "output", "n": n, "group_sizes": out_sizes, "backend": self.backend}, out_blobs)

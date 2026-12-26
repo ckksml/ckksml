@@ -157,6 +157,10 @@ class Backend:
             values = nxt
         return values[0]
 
+    def ready(self, values: Iterable) -> list:
+        """The results of a program, computed: a backend may put work off until a value is needed."""
+        return list(values)
+
     def sum(self, values: Iterable):
         values = list(values)
         acc = values[0]
@@ -369,6 +373,9 @@ class Refresher(Backend):
         if isinstance(inner, DepthTracker):
             inner.budget = self.budget
         self._needs_of: dict = {}
+
+    def ready(self, values):
+        return self.inner.ready(values)
 
     def __getattr__(self, attr):          # what the program asks of the library's evaluator (level, ctx, ...)
         return getattr(self.inner, attr)

@@ -756,7 +756,7 @@ class BaseCKKSEstimator(BaseEstimator):
             t0 = time.perf_counter()
             cts = [ctx.encrypt(v) for v in vectors]
             t1 = time.perf_counter()
-            out_cts = program.forward(backend, cts, layout, g)
+            out_cts = backend.ready(program.forward(backend, cts, layout, g))
             t2 = time.perf_counter()
             outs_per_group.append([ctx.decrypt(c) for c in out_cts])
             t3 = time.perf_counter()

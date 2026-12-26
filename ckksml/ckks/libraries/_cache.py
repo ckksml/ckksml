@@ -9,6 +9,7 @@ at N = 2^15 and depth 74), so the cache is bounded by memory, not by a number of
 from __future__ import annotations
 
 import os
+import threading
 from collections import OrderedDict
 from collections.abc import Hashable
 from typing import Any
@@ -34,29 +35,33 @@ class PlaintextCache:
         self.max_bytes = default_max_bytes() if max_bytes is None else int(max_bytes)
         self.nbytes = 0
         self._entries: OrderedDict[Hashable, tuple[Any, Any, int]] = OrderedDict()
+        self._lock = threading.Lock()
 
     def __len__(self) -> int:
         return len(self._entries)
 
     def get(self, key: Hashable, owner: Any = None) -> Any:
-        entry = self._entries.get(key)
-        if entry is None or (owner is not None and entry[0] is not owner):
-            return None
-        self._entries.move_to_end(key)
-        return entry[1]
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None or (owner is not None and entry[0] is not owner):
+                return None
+            self._entries.move_to_end(key)
+            return entry[1]
 
     def put(self, key: Hashable, plaintext: Any, nbytes: int, owner: Any = None) -> None:
         if nbytes > self.max_bytes:
             return
-        old = self._entries.pop(key, None)
-        if old is not None:
-            self.nbytes -= old[2]
-        while self._entries and self.nbytes + nbytes > self.max_bytes:
-            _, (_, _, size) = self._entries.popitem(last=False)
-            self.nbytes -= size
-        self._entries[key] = (owner, plaintext, nbytes)
-        self.nbytes += nbytes
+        with self._lock:
+            old = self._entries.pop(key, None)
+            if old is not None:
+                self.nbytes -= old[2]
+            while self._entries and self.nbytes + nbytes > self.max_bytes:
+                _, (_, _, size) = self._entries.popitem(last=False)
+                self.nbytes -= size
+            self._entries[key] = (owner, plaintext, nbytes)
+            self.nbytes += nbytes
 
     def clear(self) -> None:
-        self._entries.clear()
-        self.nbytes = 0
+        with self._lock:
+            self._entries.clear()
+            self.nbytes = 0
