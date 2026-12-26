@@ -86,9 +86,9 @@ deployment and a model whose calibration range is computed with differential pri
 
 ## Installation
 
-The [installation guide](https://ckksml.org/install.html) asks for your system and the models you want, and gives the
-steps from a clean machine to a first encrypted prediction. In short, with Python 3.12 or later, in a virtual
-environment:
+The [installation guide](https://ckksml.org/install.html) asks for your system and the models you want, and
+gives the steps from a clean machine to a first encrypted prediction. In short, with Python 3.12 or later, in
+a virtual environment:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate    # on Ubuntu, first: sudo apt install python3-venv
@@ -190,9 +190,10 @@ keys -: the library tells the size only once the keys exist (model.fhe_circuit_.
 ```
 
 The program, its depth and its polynomial approximations are the same on every backend, so a model gives the
-same simulated predictions whichever library executes it. SEAL's largest secure ring is 2^15: a model that needs
-more levels runs on Lattigo or OpenFHE. A model deeper than every ring allows (a network with twelve hidden tanh
-layers needs about 100 levels) runs on Lattigo with bootstrapping, which refreshes the ciphertexts during the computation:
+same simulated predictions whichever library executes it. SEAL's largest secure ring is 2^15: a model that
+needs more levels runs on Lattigo or OpenFHE. A model deeper than every ring allows (a network with twelve
+hidden tanh layers needs about 100 levels) runs on Lattigo with bootstrapping, which refreshes the ciphertexts
+during the computation:
 
 ```python
 model = MLPClassifier(hidden_layer_sizes=(16,) * 12, activation="tanh").fit(X, y).compile(X)   # bootstraps on Lattigo
@@ -283,9 +284,10 @@ results = server.combine_decryption_shares(output, [p.decryption_shares(output) 
 y0 = parties[0].predict(results[0])                                                         # party 0 only
 ```
 
-Every owner takes part in each decryption, as the protocol needs. The server must not collude with an owner: an
-allied server could have the owners decrypt another owner's data for its ally. The noise that hides each owner's
-key share leaves errors of about 0.0001 in the results; models for several owners use a 50-bit scale for that reason.
+Every owner takes part in each decryption, as the protocol needs. The server must not collude with an owner:
+an allied server could have the owners decrypt another owner's data for its ally. The noise that hides each
+owner's key share leaves errors of about 0.0001 in the results; models for several owners use a 50-bit scale
+for that reason.
 
 ## Security model
 
@@ -304,7 +306,8 @@ key share leaves errors of about 0.0001 in the results; models for several owner
   calibration data. `input_bounds` replaces them with bounds given in advance, quantiles
   (`ckksml.bounds.QuantileBounds`) or quantiles computed with differential privacy (`ckksml.bounds.DPBounds`).
 
-[`SECURITY.md`](https://github.com/kanokobo/ckksml/blob/main/SECURITY.md) gives the details and how to report a vulnerability.
+[`SECURITY.md`](https://github.com/kanokobo/ckksml/blob/main/SECURITY.md) gives the details and how to report
+a vulnerability.
 
 ## Limitations
 
@@ -319,7 +322,8 @@ key share leaves errors of about 0.0001 in the results; models for several owner
 
 ## Contributing
 
-Development setup, checks and releases are in [`CONTRIBUTING.md`](https://github.com/kanokobo/ckksml/blob/main/CONTRIBUTING.md). Bugs and questions go to
+Development setup, checks and releases are in
+[`CONTRIBUTING.md`](https://github.com/kanokobo/ckksml/blob/main/CONTRIBUTING.md). Bugs and questions go to
 the [issues](https://github.com/kanokobo/ckksml/issues).
 
 ## Acknowledgements
@@ -331,8 +335,9 @@ another scheme, CKKS. It contains no code from Concrete ML, which Zama distribut
 
 ## Citation
 
-If you use ckksml in your work, please cite it with the metadata in [`CITATION.cff`](https://github.com/kanokobo/ckksml/blob/main/CITATION.cff), which GitHub
-also offers as "Cite this repository".
+If you use ckksml in your work, please cite it with the metadata in
+[`CITATION.cff`](https://github.com/kanokobo/ckksml/blob/main/CITATION.cff), which GitHub also offers as "Cite
+this repository".
 
 ## Author
 
