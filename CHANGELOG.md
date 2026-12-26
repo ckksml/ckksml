@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0rc2 (2026-12-27)
+## 0.1.0rc2 (2026-12-26)
 
 Second release candidate.
 
