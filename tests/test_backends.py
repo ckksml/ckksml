@@ -380,8 +380,9 @@ def test_fhe_plan_compares_the_installed_backends(binary_data):
     Xtr, _, ytr, _ = binary_data
     m = cs.LogisticRegression(ckks_params=FAST).fit(Xtr, ytr).compile(Xtr)
     plan = m.fhe_plan()
-    assert [r["backend"] for r in plan] == list(PREFERENCE)
-    used = plan[m.fhe_circuit_.context.library.name]
+    library = m.fhe_circuit_.context.library.name
+    assert [r["backend"] for r in plan] == list(dict.fromkeys((*PREFERENCE, library)))
+    used = plan[library]
     assert used["used"] and used["fits"] and used["ring_dim"] == m.fhe_circuit_.context.ring_dim
     for row in plan:
         assert row["installed"] == (row["backend"] in available_backends())

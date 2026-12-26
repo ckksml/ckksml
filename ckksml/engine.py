@@ -67,6 +67,9 @@ class LinearContext(LibraryContext):
         self._runner = package().LinearServer.from_bytes(server) if server else None
         self.secret_key = None
 
+    def estimate_key_bytes(self, n_rotations: int) -> int:
+        return 0
+
     def keygen(self, rotations=()) -> None:
         self.secret_key, self.public_key = package().LinearClient.from_spec(self._spec), True
 
@@ -125,7 +128,8 @@ class EngineCircuit:
         library = get_library(NAME)
         self.lib = LinearContext(library, self.plan.spec(), self.plan.server().to_bytes())
         # what the estimators and the deployment read from the context of the other backends
-        self.context = SimpleNamespace(library=library, lib=self.lib, slots=self.plan.ring_size // 2, rotations=[],
+        self.context = SimpleNamespace(library=library, lib=self.lib, ring_dim=self.plan.ring_size, depth=0,
+                                       scale_bits=None, slots=self.plan.ring_size // 2, rotations=[], bootstrap=None,
                                        describe=self.describe, activate=lambda: None)
 
     def keygen(self, force: bool = False):

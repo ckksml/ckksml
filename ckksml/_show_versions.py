@@ -40,7 +40,7 @@ def _backends() -> dict[str, str]:
     from .ckks.libraries import PREFERENCE, available_backends, get_library
 
     installed, out = set(available_backends()), {}
-    for name in PREFERENCE:
+    for name in dict.fromkeys((*PREFERENCE, *available_backends())):       # ckksml-engine only when it is installed
         if name not in installed:
             out[name] = "not installed"
             continue

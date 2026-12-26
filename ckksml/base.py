@@ -677,7 +677,8 @@ class BaseCKKSEstimator(BaseEstimator):
         multiplicative depth, the ring dimension, the slots (samples per ciphertext for most models), the rotation
         keys and the memory of the evaluation keys, or the reason the backend cannot run the model (SEAL, for
         example, has no ring large enough for deep models). It helps to choose ``CKKSParams(backend=...)``; it
-        builds a context per backend, which takes a moment for large rings.
+        builds a context per backend, which takes a moment for large rings. The experimental ckksml-engine is
+        listed only when the model was compiled for it.
 
         Returns
         -------
@@ -688,7 +689,7 @@ class BaseCKKSEstimator(BaseEstimator):
         params, installed = self._ckks_params(), set(available_backends())
         used = self.fhe_circuit_.context.library.name
         rows = []
-        for name in PREFERENCE:
+        for name in dict.fromkeys((*PREFERENCE, used)):
             row: dict[str, Any] = {"backend": name, "installed": name in installed, "used": name == used}
             if name not in installed:
                 rows.append({**row, "fits": None})

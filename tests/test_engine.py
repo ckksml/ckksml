@@ -6,7 +6,7 @@ from sklearn.datasets import load_breast_cancer, load_diabetes, load_digits, loa
 from sklearn.preprocessing import StandardScaler
 
 import ckksml.sklearn as cs
-from ckksml import CKKSParams
+from ckksml import CKKSParams, _show_versions
 from ckksml.ckks.backend import NumpyBackend
 from ckksml.ckks.context import CKKSContext
 from ckksml.ckks.libraries import PREFERENCE, available_backends, default_backend
@@ -72,6 +72,15 @@ def test_client_and_server_exchange_bytes(model, tmp_path):
     stranger = FHEModelClient(str(tmp_path))
     stranger.generate_private_and_evaluation_keys()
     assert (stranger.predict(result) != m.predict(X[::7])).any()
+
+
+def test_the_plan_and_the_versions_include_it():
+    X, y = _data(load_breast_cancer)
+    m = cs.LogisticRegression(ckks_params=ENGINE).fit(X, y).compile(X)
+    row = m.fhe_plan()["ckksml-engine"]
+    assert row["used"] and row["fits"] and row["key_bytes"] == 0 and row["ring_dim"] == m.fhe_circuit_.plan.ring_size
+    assert "ckksml-engine (used)" in repr(m.fhe_plan())
+    assert "ckksml-engine" in _show_versions._backends()
 
 
 def test_unsupported_parameters_say_why():
