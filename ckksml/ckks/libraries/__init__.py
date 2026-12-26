@@ -9,6 +9,8 @@ lattigo    any-lattigo                Tune Insight's Lattigo (Go) through a C br
                                       special primes, 128/192/256-bit classical security
 seal       any-seal                   Microsoft SEAL; rings up to 2^15 (about 20 levels), 128/192/256-bit classical
            (or seal-python)           security, no sparse packing in the library
+ckksml-    ckksml-engine              the engine made for ckksml, experimental: never chosen by default
+engine
 =========  =========================  ============================================================================
 
 A model uses ``CKKSParams(backend=...)`` when it is set, otherwise the ``CKKSML_BACKEND`` environment variable.
@@ -30,13 +32,14 @@ _REGISTRY = {
     "openfhe": ("ckksml.ckks.libraries.openfhe", "OpenFHELibrary", ("any_openfhe", "openfhe"), None),
     "seal": ("ckksml.ckks.libraries.seal", "SEALLibrary", ("any_seal", "seal"), None),
     "lattigo": ("ckksml.ckks.libraries.lattigo", "LattigoLibrary", ("any_lattigo",), "CKKSML_LATTIGO_LIBRARY"),
+    "ckksml-engine": ("ckksml.ckks.libraries.engine", "EngineLibrary", ("ckksml_engine",), None),
 }
 
 #: compilation and fhe="simulate" without a CKKS library; used when none is installed (see simulation.py)
 SIMULATION = "simulation"
 _SIMULATION_LIBRARY = ("ckksml.ckks.libraries.simulation", "SimulationLibrary")
 
-#: order in which an installed library is picked when none is named
+#: order in which an installed library is picked when none is named (never the experimental ckksml-engine)
 PREFERENCE = ("openfhe", "lattigo", "seal")
 
 BACKENDS = tuple(_REGISTRY)

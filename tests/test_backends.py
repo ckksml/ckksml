@@ -15,7 +15,7 @@ from ckksml.ckks.backend import Backend, DepthTracker, NumpyBackend, Tracked
 from ckksml.ckks.libraries import PREFERENCE
 from ckksml.deployment import FHEModelClient, FHEModelDev, FHEModelServer
 
-INSTALLED = available_backends()
+INSTALLED = [name for name in PREFERENCE if name in available_backends()]   # the ones chosen by default
 HAS_SEAL = any(importlib.util.find_spec(name) is not None for name in ("any_seal", "seal"))
 
 

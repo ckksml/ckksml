@@ -108,6 +108,8 @@ class LibraryContext:
     ring_dim: int
     #: slots used by ckksml (at most ring_dim / 2)
     slots: int
+    #: whether ``save_evaluation_keys`` gives the rotation keys apart from the relinearization key
+    separate_rotation_keys: bool = True
     #: the library's key objects once generated or loaded
     public_key = None
     secret_key = None

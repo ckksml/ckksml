@@ -612,12 +612,11 @@ class BaseCKKSEstimator(BaseEstimator):
     def _build_circuit(self, program, params: CKKSParams | None = None) -> CKKSCircuit | engine.EngineCircuit:
         """Exact depth by dry run, crypto context, then the rotation keys the program needs."""
         params = params or self._ckks_params()
-        if params.backend == engine.NAME:
-            circuit = engine.EngineCircuit(program, params)
-            self.program_ = program
-            return circuit
         library = get_library(params.backend)
         library.check_params(params)
+        if library.name == engine.NAME and engine.runs(program, params):
+            self.program_ = program
+            return engine.EngineCircuit(program, params)
         table = library.depth_table(params)
 
         def tracker(slots):
