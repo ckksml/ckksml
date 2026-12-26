@@ -21,7 +21,7 @@ server builds in one shot, for all leaves and samples, the k-th literal of every
       [q > T] = sum_i  q_i (1 - T_i) * prod_{j > i} eq_j,   eq_j = (2T_j - 1) q_j + (1 - T_j)
   eq_j and q_i(1 - T_i) are *linear* in the encrypted bits, so feature selection, orientation
   (q <= T is evaluated as the complement-bit comparison) and thresholds are all folded into one
-  plaintext-weighted sum per bit. Depth = 3 + ceil(log2(n_bits - 1)), and the result is EXACT
+  plaintext-weighted sum per bit. Depth = 2 + ceil(log2(n_bits)), and the result is EXACT
   (no approximation; only CKKS noise).
 * comparison="sign" (float inputs, n_bits=None): literal = step(+-(x_f - t) / R_f) with the composite
   sign of Cheon-Kim-Kim; accurate for |x - t| >= eps * R (eps from calibration data).
@@ -701,26 +701,22 @@ class TreeProgram(CKKSProgram):
         if not lv["mask"]:
             return None                                       # every block is padding at this level
         Q = [B.sum([B.mul(inputs[f * nb + i], m) for f, m in lv["mask"]]) for i in range(nb)]
-        eq = [B.add(B.mul(Q[i], lv["Keq"][i]), lv["Ceq"][i]) for i in range(nb)]
-        a = [B.add(B.mul(Q[i], lv["Ka"][i]), lv["Ca"][i]) if lv["Ka"][i] is not None else None for i in range(nb)]
-        # suffix products P_i = prod_{j > i} eq_j  (Hillis-Steele scan, depth ceil(log2(nb - 1)))
-        seq = [eq[j] for j in range(nb - 1, 0, -1)]         # eq_{nb-1}, ..., eq_1
-        prefix = list(seq)
-        d = 1
-        while d < len(prefix):
-            prefix = [prefix[m] if m < d or prefix[m] is None or prefix[m - d] is None
-                      else B.mul(prefix[m], prefix[m - d]) for m in range(len(prefix))]
-            d *= 2
-        terms = []
-        for i in range(nb):
-            if a[i] is None:
-                continue
-            if i == nb - 1:
-                terms.append(a[i])
-            else:
-                P = prefix[nb - 2 - i]
-                terms.append(B.mul(a[i], P) if P is not None else a[i])
-        gt = B.sum(terms) if terms else None
+        # From the most significant bit to the least: whether the bit of x is above the one of the threshold (None =
+        # never), and whether they are equal (not needed for the last one).
+        parts = []
+        for i in reversed(range(nb)):
+            above = None if lv["Ka"][i] is None else B.add(B.mul(Q[i], lv["Ka"][i]), lv["Ca"][i])
+            parts.append((above, B.add(B.mul(Q[i], lv["Keq"][i]), lv["Ceq"][i]) if i else None))
+        # Two neighbouring groups of bits make one: above = above_1 + equal_1 above_0, equal = equal_1 equal_0. The
+        # depth is ceil(log2(nb)), with one product for each pair, and another where "equal" is still needed.
+        while len(parts) > 1:
+            pairs = []
+            for (a1, e1), (a0, e0) in zip(parts[::2], parts[1::2]):
+                low = None if a0 is None else B.mul(e1, a0)
+                above = a1 if low is None else low if a1 is None else B.add(low, a1)
+                pairs.append((above, None if e0 is None else B.mul(e1, e0)))
+            parts = pairs + parts[len(pairs) * 2:]
+        gt = parts[0][0]
         if gt is None:
             return None
         return B.add(gt, lv["C1"])

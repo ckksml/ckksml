@@ -375,9 +375,10 @@ makes the encrypted comparison agree with the library on every possible input.
   plane, grew without bound, and the whole ciphertext failed to decrypt (radius neighbours,
   KBinsDiscretizer at a 35-40-bit scale).
 - Tree comparisons on quantized inputs (`n_bits`, default 6) use the bitwise
-  circuit `[q > T] = sum_i q_i (1 - T_i) prod_{j > i} eq_j`. With a plaintext threshold T each `eq_j`
-  is linear in the encrypted bits, the depth is 3 + ceil(log2(n_bits - 1)) (feature selection, `eq_j`, the
-  suffix products, the product with `q_i (1 - T_i)`), and the result is exact.
+  circuit `[q > T] = sum_i q_i (1 - T_i) prod_{j > i} eq_j`. With a plaintext threshold T each `eq_j` and
+  each `q_i (1 - T_i)` is linear in the encrypted bits. Neighbouring groups of bits are joined two by two, as
+  `above = above_1 + eq_1 above_0` and `eq = eq_1 eq_0`, so the depth is 2 + ceil(log2(n_bits)) (feature
+  selection, the linear terms, the groups), and the result is exact.
 - Neural network activations (default `range_mode="box"`): intervals are propagated layer by layer from
   the clipping box (interval bound propagation). The interval of a pre-activation is the exact range of its
   linear form over the propagated box, and the interval of an activation output is the range of the fitted
